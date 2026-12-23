@@ -1,0 +1,212 @@
+# 结构体与记录|15
+把航线编号、总座位和已售座位作为一个整体传递。你会用结构体保存多种字段，并区分复制一份记录和直接更新原记录。
+- struct 与 typedef|struct 把相关的成员组织成一种类型。typedef 可以给类型取别名。C 的指定初始化器如 .id = 7 可以按成员名填写，未明确给出的成员按相应的零值初始化。
+- 点与箭头|对象变量用 trip.sold 访问成员。若 p 指向该结构体，则用 p->sold，等同于 (*p).sold。箭头表达了先通过地址找到对象，再选中它的一个成员。
+- 整体复制与共享|同类型结构体可以整体赋值，也能按值传参和返回。普通成员各自独立，数组成员的内容也随结构体复制。若成员本身是指针，复制的仅是地址，背后的对象仍可能共享。
+! 结构体成员之间或末尾可以有对齐填充。sizeof 结构体不一定等于成员大小之和，比较两份业务记录时应比较有意义的成员。
+> 将 buy 的第二个参数改为 11，查看原记录和副本的已售数量。|容量只有 10，检查失败会提前返回，两份记录的 sold 都保持 0。
+= 7 3 0
++
+#include <stdio.h>
+typedef struct {
+    int id, seats, sold;
+} Trip;
+int buy(Trip *t, int n) {
+    if (n < 0 || n > t->seats - t->sold) return 0;
+    t->sold += n;
+    return 1;
+}
+int main(void) {
+    Trip now = {.id = 7, .seats = 10};
+    Trip before = now;
+    buy(&now, 3);
+    printf("%d %d %d\n", now.id, now.sold, before.sold);
+    return 0;
+}
+~
+2-4,11|按字段建立记录|id=7；seats=10；sold=0|用 Trip 作为结构体别名。指定初始化列出了两个字段，余下的 sold 被初始化为 0。
+12|保留操作前的副本|before.sold=0；now.sold=0|两个独立的结构体对象各自保存三个整数。
+13,5-8|通过指针更新|t=→ now；可用=10；n=3|检查通过后，箭头选中的 sold 属于 now。把它从 0 改为 3。
+14|比较两份记录|now.sold=3；before.sold=0|副本在改动前完成，后续更新 now 不会同时修改 before。
+?
+b|补全一个关键字，使声明后的 Pair 可以直接作为类型名使用。|typedef|typedef 为这里的匿名结构体创建类型别名，之后就可以写 Pair p。|___ struct { int x, y; } Pair;↵Pair p = {.x = 2};
+m|已知 Trip *p 指向有效的结构体对象。哪项和 p->sold 完全等价？|(*p).sold|*p.sold|p.sold|&p.sold|成员运算符 . 的优先级高于一元 *，应先用括号完成解引用。箭头是这一操作的简写。
+o|struct Point { int x, y; };↵struct Point a = {2, 4};↵struct Point b = a;↵b.x += a.y;↵printf("%d %d", a.x, b.x);|2 6|b 保存了 a 的两个整数副本。修改 b.x 后，a.x 仍为 2。
+* 更新座位记录|输入容量 cap、已售 sold 和申请量 n。0 ≤ sold ≤ cap ≤ 1000，n 在 -1000 至 1000 之间。只批准正数且不超余量的申请。输出 OK 或 NO、操作前已售量和操作后已售量。|按值复制操作前的记录，在 reserve 里通过结构体指针判断余量并修改原对象。被拒绝时不应改变任何字段。|2
+typedef struct { int cap, sold; } Ticket;
+int reserve(Ticket *p, int n) {
+    «if (n <= 0 || n > p->cap - p->sold) return 0;
+    p->sold += n;
+    return 1;»
+}
+¦
+Ticket t;
+int n;
+if (scanf("%d%d%d", &t.cap, &t.sold, &n) != 3) return 1;
+«Ticket old = t;
+int ok = reserve(&t, n);
+printf("%s %d %d\n", ok ? "OK" : "NO", old.sold, t.sold);»
+:10 4 6|OK 4 10
+:10 4 7|NO 4 4
+:0 0 1|NO 0 0
+:100 3 -2|NO 3 3
+:10 3 0|NO 3 3
+:30 2 7|OK 2 9
+
+# 枚举与带标签的联合体|17
+某条传感器记录可能是整数读数，也可能是一个字母告警。用枚举说清它是哪一种，用联合体容纳对应的数据，再把两者放进同一个结构体。
+- 枚举常量|enum 为一组相关整数常量命名。首项省略赋值时从 0 开始，后面未赋值的项按前一项加一。可以显式指定代码值。面对外部整数仍需检查是否属于允许集合。
+- union 的共享存储|union 的所有成员共用一块存储，容量足以放下最大的成员，也可能有填充。写入一个成员后，不应指望另一个成员仍保留原来的独立值。可移植的做法是读取最近写入的那一项。
+- 标签与分派|将 enum 标签和 union 载荷放入同一个 struct。写入时同步设置标签，读取时先检查标签，再访问对应成员。switch 的每个分支只处理一种有效组合。
+! 仅仅声明一个 union 并不会帮你记录上次写入的是哪个成员。把更新标签和更新数据放进同一段逻辑，避免两者不一致。
+> 把初始化器改成 {.kind = COUNT, .data.count = 42}，预测分支。|switch 将走 COUNT 分支，按整数格式输出 42。
+= !A
++
+#include <stdio.h>
+typedef enum { COUNT, ALERT } Kind;
+typedef union { int count; char code; } Data;
+typedef struct { Kind kind; Data data; } Event;
+int main(void) {
+    Event e = {.kind = ALERT, .data.code = 'A'};
+    switch (e.kind) {
+        case COUNT: printf("%d\n", e.data.count); break;
+        case ALERT: printf("!%c\n", e.data.code); break;
+    }
+    return 0;
+}
+~
+2-4|约定载荷格式|COUNT=0；ALERT=1|Kind 负责说明数据含义，Data 可以存整数或字符。Event 把两部分组合起来。
+6|写入一条记录|e.kind=ALERT；e.data.code=A|指定初始化器同时给出了标签和字符成员。整数成员没有独立副本。
+7,9|按标签读取|命中=ALERT；输出=!A|先看标签，只读取 code，给它加一个感叹号作为告警前缀。
+?
+o|enum State { WAIT = 3, READY, DONE = 9, END };↵printf("%d %d", READY, END);|4 10|READY 紧跟显式的 3，所以是 4。DONE 把编号设为 9，下一项又从 10 继续。
+m|对于 union U { int n; double d; }，哪项保证成立？|空间至少能容纳其中最大的成员|大小一定等于两个成员大小之和|n 与 d 同时保留互不干扰的两个值|读取任何成员都会自动转换到目标数值|所有成员从同一块存储开始，联合体必须有足够的空间和对齐来容纳任意一个成员。
+b|根据标签写出应该读取的成员名。假设每次都正确维护了标签。|code|ALERT 和字符成员 code 成对。先检查标签，再按约定的类型解释数据。|union { int count; char code; } data;↵/* 写入记录后 */↵if (kind == ALERT) putchar(data.___);
+* 两种传感器消息|输入以单个字母开头。N 后接一个 -100 至 100 之间的整数，A 后接一个大写字母。分别输出 COUNT 加空格和整数，或 ALERT 加空格和字母。其他开头只输出 INVALID。|读入时根据类型写入联合体，并记录枚举。输出函数通过枚举只读取对应的成员。|2
+typedef enum { NUMBER, ALARM } Type;
+typedef struct {
+    Type tag;
+    union { int value; char code; } data;
+} Msg;
+void show(Msg m) {
+    «if (m.tag == NUMBER) printf("COUNT %d\n", m.data.value);
+    else printf("ALERT %c\n", m.data.code);»
+}
+¦
+Msg m;
+char t;
+if (scanf(" %c", &t) != 1) return 1;
+«if (t == 'N') {
+    m.tag = NUMBER;
+    if (scanf("%d", &m.data.value) != 1) return 1;
+} else if (t == 'A') {
+    m.tag = ALARM;
+    if (scanf(" %c", &m.data.code) != 1) return 1;
+} else {
+    puts("INVALID");
+    return 0;
+}»
+show(m);
+:N 32|COUNT 32
+:A W|ALERT W
+:N -100|COUNT -100
+:X 5|INVALID
+:A A|ALERT A
+:N 0|COUNT 0
+
+# 位掩码与二进制标志|17
+三个指示灯只有开和关两种状态。用同一个无符号整数的不同位分别控制它们，一次操作只改动目标位。
+- 无符号移位|从右往左给位编号，最低位是第 0 位。1u << k 构造只有第 k 位为 1 的掩码。移位数必须非负且小于提升后的左操作数位宽。无符号右移在左边补 0。
+- 置位、清位与翻转|按位或 ∣ 将目标位设为 1，按位与 & 配合按位取反 ~ 可将目标位清零，异或 ^ 翻转选中的位。无符号掩码有助于避免有符号移位的陷阱。
+- 测试与提取|用 (flags & mask) != 0 检查至少有一位命中。若要求所有目标位都为 1，用 (flags & mask) == mask。提取连续字段时，可以先右移再与低位掩码相与。
+! 按位 & 会处理两边的所有对应位，逻辑 && 用于判断真假且会短路。比较位运算结果时要写好括号，避免 == 抢先结合。
+> 把 flags 的初始值改成 0，推算打开第三盏灯再翻转第一盏灯后的值。|先得到 4，再异或 1 得到 5。第 2 位依然是开启的。
+= 4 1
++
+#include <stdio.h>
+int main(void) {
+    unsigned flags = 1u;
+    unsigned mask = 1u << 2;
+    flags |= mask;
+    flags ^= 1u;
+    unsigned on = (flags & mask) != 0u;
+    printf("%u %u\n", flags, on);
+    return 0;
+}
+~
+3-4|只选中目标位|flags=001；mask=100|这里仅显示最低三位。左移两位得到十进制 4。
+5|打开第 2 位|之前=001；之后=101|与掩码按位或，原有的第 0 位保持不变。
+6|翻转第 0 位|之前=101；之后=100|最低位从 1 变成 0，其他位与 0 异或后保持原样。
+7-8|检查开关|flags=4；on=1|100 与 100 按位与后仍为 100，非零判断得到 1。
+?
+o|unsigned m = 1u << 3;↵printf("%u %u", m, m >> 2);|8 2|1 左移三位得到 8，8 无符号右移两位得到 2。
+b|在掩码前补一个一元运算符，使目标位清零，其他位保持不变。|~|~mask 只在目标位为 0。按位与会清掉这些位，同时保留其他位置。|unsigned flags = 7u, mask = 2u;↵flags &= ___mask;
+m|mask 可能选择多个位。哪项准确表示其中每一位都已开启？|(flags & mask) == mask|(flags & mask) != 0|(flags ∣ mask) != 0|flags == mask|与操作提取目标位，结果等于 mask 才表示全部打开。直接比较 flags 和 mask 会错误地排除其他位也开启的情况。
+* 控制灯组|输入初始状态 x（0 至 255）、位号 k（0 至 7）和操作字母。S 置位，C 清位，T 翻转。输出更新后的十进制状态和第 k 位的值，以空格分隔。|使用 1u << k 生成掩码。更新后先右移 k 位，再与 1u 相与得到 0 或 1。|2
+unsigned x, k;
+char op;
+if (scanf("%u%u %c", &x, &k, &op) != 3 || k >= 8) return 1;
+«unsigned mask = 1u << k;
+if (op == 'S') x |= mask;
+else if (op == 'C') x &= ~mask;
+else x ^= mask;
+printf("%u %u\n", x, (x >> k) & 1u);»
+:5 1 S|7 1
+:255 7 C|127 0
+:2 1 T|0 0
+:0 7 T|128 1
+:3 0 S|3 1
+:0 0 C|0 0
+
+# 预处理与模块边界|17
+一个常量写进多个文件，很容易在修改时遗漏。用预处理和头文件管理公开接口，把内部实现留在源文件里，再看这些选择如何影响最终程序。
+- 宏展开与括号|#define 在编译前按预处理记号替换。函数式宏要给参数和整个表达式加括号，防止优先级意外改变。参数可能被展开多次，含 ++ 等副作用的值应传给普通函数。
+- 条件编译与包含保护|#if、#ifdef 和 #endif 决定哪些代码参与编译。头文件常用 #ifndef CAPE_H、#define CAPE_H 和末尾的 #endif 包住正文，避免同一翻译单元内重复定义类型。
+- 声明、定义与链接|头文件提供函数声明，通常由一个 .c 文件提供对应的外部定义，各源文件单独编译，再链接到一起。extern int count 声明外部对象。只供当前源文件使用的辅助函数可声明为 static。
+! 包含保护只在一次预处理过程中生效。把带外部链接的全局变量定义写在头文件里，多个源文件分别包含后仍可能产生重复定义。
+> 把 SCALE 改为 1，再把调用 convert(3 + 1) 依次换成 TWICE(3 + 1) 和 2 * 3 + 1，比较结果。|分支会选择原数 4。若漏掉括号，算式 2 * 3 + 1 得 7，偏离两倍的意图。
+= 8
++
+#include <stdio.h>
+#define SCALE 2
+#define TWICE(x) ((x) * 2)
+static int convert(int x) {
+#if SCALE == 2
+    return TWICE(x);
+#else
+    return x;
+#endif
+}
+int main(void) {
+    printf("%d\n", convert(3 + 1));
+    return 0;
+}
+~
+2-3|登记替换规则|SCALE=2；TWICE(x)=((x) * 2)|预处理器记住规则。此时没有分配名为 SCALE 的运行时变量。
+5-9|选择编译内容|判断=2 等于 2；保留=return ((x) * 2)|#if 的表达式成立，#else 那一支不进入后续编译。
+4,12|运行普通函数|参数 x=4；返回值=8|调用前已计算 3 + 1。转换函数只在这个源文件里使用，最后打印 8。
+?
+o|#define SCALE_UP(x) ((x) * 3)↵¦printf("%d", 2 + SCALE_UP(2 + 1));|11|宏展开为 2 + ((2 + 1) * 3)。参数括号保证先加 1，再乘 3。
+b|补全条件预处理指令，在符号尚未定义时进入头文件正文。填井号后的单词。|ifndef|第一次包含时宏未定义，于是进入正文并定义它。同一翻译单元再次包含时跳过正文。|#___ CAPE_TICKET_H↵#define CAPE_TICKET_H↵int price(int count);↵#endif
+m|多个 .c 文件都要调用同一个函数，通常如何安排它的外部定义？|在头文件放原型，在一个 .c 中写定义再链接|每个 .c 文件复制一份同名外部定义|只在另一个 .c 中声明为 static 并从外部调用|把多个 .c 文件都直接包含进头文件|共同包含声明可检查调用类型，唯一的外部定义在链接时供各处引用。static 函数具有内部链接。
+* 阶段项目 · 按位计费|输入 0 至 255 的整数 flags 和 0 至 100 的基础费用 base。最低三位分别表示附加 2、4、7 元，其他位忽略。以三个宏命名掩码，补全文件内函数，输出总费用。|把掩码定义成 1u 左移位号。三种服务可能同时启用，分别检查一次，避免写成互斥的 else if。|2
+#define BAG (1u << 0)
+#define MEAL (1u << 1)
+#define SEAT (1u << 2)
+static int price(unsigned flags, int base) {
+    «if (flags & BAG) base += 2;
+    if (flags & MEAL) base += 4;
+    if (flags & SEAT) base += 7;
+    return base;»
+}
+¦
+unsigned flags;
+int base;
+if (scanf("%u%d", &flags, &base) != 2) return 1;
+printf("%d\n", price(flags, base));
+:5 10|19
+:0 30|30
+:255 100|113
+:8 0|0
+:2 10|14
+:7 0|13

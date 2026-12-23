@@ -1,0 +1,191 @@
+# 第一份 C++ 程序|13
+从一行姓名和一项数量做起。C++ 和 C 共享许多基础写法，但各有自己的类型规则和标准库。零基础可以先回看 C 路线的变量、分支、循环和函数课，再从这里继续。
+- 头文件与命名空间|#include <iostream> 提供标准流，<string> 提供 std::string。std 是标准库命名空间，:: 表明名字来自哪里。宿主程序从 int main() 开始。用 std::cout << 值 可以连续输出不同类型。
+- 输入流的状态|std::cin >> n 会跳过前导空白并尝试按变量类型解析。用 if (std::cin >> n) 检查是否成功。while (std::cin >> x) 可以连续读取，失败时会退出循环。读取失败后要恢复状态并处理错误输入，才能继续。
+- 按行读取和分隔符|std::getline(std::cin, name) 读取到换行并丢弃该换行，保留行内空格。先用 >> 读数再读整行时，流里可能还留着换行。若允许忽略前导空白，可先用 std::ws。
+! std::ws 会跳过所有前导空白，连空行也可能跳过。若下一行的开头空格或空行有意义，用 ignore 丢弃当前行剩余内容，再单独 getline。
+> 输入第一行 3，第二行 North Pier。先移除 std::ws，再比较两次运行。|去掉 std::ws 后，getline 会立即消费数字后面的换行，读到的名字为空。
+< 3↵North Pier
+= North Pier x3
++
+#include <iostream>
+#include <string>
+int main() {
+    int count{};
+    std::string name;
+    if (!(std::cin >> count)) return 1;
+    if (!std::getline(std::cin >> std::ws, name)) return 1;
+    std::cout << name << " x" << count << '\n';
+    return 0;
+}
+~
+1-3|找到标准库工具|入口=main；命名空间=std|头文件提供所需声明。:: 让编译器从 std 中查找流和字符串。
+4-6|按整数解析|count=3；未读开头=\nNorth|花括号让 count 从 0 开始。读取成功后它变成 3，整数之后的换行还在流中。
+7|切换为按行读|name=North Pier|std::ws 吃掉开头的换行，getline 保留 North 和 Pier 之间的空格。
+8|串起三段输出|文本=North Pier；数量=3|<< 可以链式写入。先输出完整地点，再写空格、字母 x 和数量。
+?
+b|填标准库命名空间名，要求不使用 using 指令。|std|cout 定义在 std 命名空间，完整的限定名是 std::cout。|#include <iostream>↵int main() { ___::cout << "Hi"; }
+m|想从标准输入连续读整数，输入结束或遇到非法内容时立即停止。哪项最合适？|while (std::cin >> x)|while (!std::cin.eof())|while (x != 0)|while (std::cout << x)|提取表达式的流状态反映本次读取是否成功。单看 eof 不能识别格式错误，而且通常要读取后才会感知结尾。
+o|@sstream↵std::istringstream in("5\nWest Bay\n");↵int n{};↵std::string line;↵in >> n;↵std::getline(in, line);↵std::cout << n << "[" << line << "]";|5[]|数字后的换行没有被 >> 取走。下一次 getline 消费这个换行，得到空字符串，West Bay 还在流中。
+* 生成行程卡|首行只有人数 n，第二行是目的地，可含内部空格，忽略其前导空白。人数必须为 1 至 50 的整数。若首行格式错误、人数超出范围或没有目的地，输出 INVALID。否则输出目的地、一个空格和括号中的人数。|先单独读一行，用字符串流检查整数、范围和多余字符。再用 getline 配合 std::ws 读取地点。输出示例中的括号使用英文半角。|1
+@sstream
+std::string first, place;
+std::getline(std::cin, first);
+std::istringstream header(first);
+int n{};
+char extra{};
+«if (!(header >> n) || (header >> extra) || n < 1 || n > 50 ||
+    !std::getline(std::cin >> std::ws, place)) {
+    std::cout << "INVALID";
+    return 0;
+}
+std::cout << place << " (" << n << ")\n";»
+:2↵East Cape|East Cape (2)
+:50↵␠␠Old Dock|Old Dock (50)
+:0↵North|INVALID
+:51↵West|INVALID
+:bad|INVALID
+:3x↵West|INVALID
+:3|INVALID
+:1↵A|A (1)
+
+# 初始化、引用与类型推导|14
+从一个变量复制出独立的值，再给原对象起一个别名。用运行结果对照 auto、auto& 和 const auto&，理解函数如何选择参数类型。
+- 列表初始化与窄化|int n{} 把整数初始化为 0。花括号初始化可以拒绝很多丢失信息的转换，例如 int n{3.5} 不能通过编译。确实需要截断小数时，先确认范围，再显式使用 static_cast<int>。
+- 引用是别名|int& r = x 把 r 绑定到 x。对 r 赋值就是改写 x，不能让 r 重新绑定。const T& 可只读访问已有对象。引用需要在指代对象仍存活时使用，函数不能返回局部对象的引用。
+- auto 的推导方式|auto copy = x 通常产生独立副本并丢掉顶层 const 和引用。auto& alias = x 保留引用关系。const auto& view = x 以只读方式观察。需要查询表达式类型时还可使用 decltype。
+! int a = 1, b = 2 后让 int& r = a，再执行 r = b，会使 a 的值变成 2。此后 r 依旧是 a 的别名。
+> 将 auto copy = x 改为 auto& copy = x。预测最后三列。|此时三个名字都能观察到原对象的新值，三列都显示 8。
+= 8 5 8
++
+#include <iostream>
+int main() {
+    int x{5};
+    auto copy = x;
+    auto& alias = x;
+    const auto& view = x;
+    alias += 3;
+    std::cout << x << ' ' << copy << ' ' << view;
+    return 0;
+}
+~
+3-4|建立两个值|x=5；copy=5|列表初始化创建 x。auto copy 接收 x 的值，此后它有自己的存储。
+5-6|给原对象起别名|alias=→ x；view=→ x，只读|两个引用都指向同一个对象。view 不能用来写入，仍可以观察其他途径的修改。
+7-8|通过别名改写|x=8；copy=5；view=8|给 alias 加三就是给 x 加三。只有早先复制出来的独立值保持原样。
+?
+m|在 C++20 中，哪条声明会因列表初始化窄化而被拒绝？|int n{3.5};|int n{};|double n{3};|int n{3};|从浮点类型到整数的列表初始化属于窄化，即使浮点值恰为整数也一样。int n{} 会把 n 初始化为 0。
+b|只补一个符号，通过 r 更新原变量。|&|int& 是左值引用。r 绑定 x，改变 r 也就改变 x。|int x = 4;↵int___ r = x;↵r += 5;
+o|int a{3}, b{9};↵auto& r = a;↵auto old = r;↵r = b;↵++b;↵std::cout << a << ' ' << old << ' ' << r;|9 3 9|r = b 会把 9 赋给 a，r 继续绑定 a。old 是独立副本。随后给 b 加一不会改变 a。
+* 按引用分配库存|补全 take，让库存 stock 满足请求时减少相应数量并返回 true。输入初始库存和请求量，均为 0 至 10000。只有请求量大于 0 且不超过库存才发货。输出 YES 或 NO、原库存、剩余库存。|把第一个参数写成 int&。先判断再扣减。用 auto 原样复制一个数到 before，以便对照操作前后的值。|1
+bool take(int& stock, int amount) {
+    «if (amount <= 0 || amount > stock) return false;
+    stock -= amount;
+    return true;»
+}
+¦
+int stock{}, n{};
+if (!(std::cin >> stock >> n)) return 1;
+auto before = stock;
+auto ok = take(stock, n);
+std::cout << (ok ? "YES" : "NO") << ' ' << before << ' ' << stock;
+:9 4|YES 9 5
+:9 10|NO 9 9
+:0 0|NO 0 0
+:8 0|NO 8 8
+:10000 10000|YES 10000 0
+
+# 函数重载与常量求值|15
+有时同一个动作对整数和小数有不同规则。让编译器根据调用时的类型选择函数，再用默认参数缩短常见调用，用常量表达式提前检查约束。
+- 重载决议|同一作用域可以有多个同名函数，它们的参数列表要能区分。编译器考察可行候选和转换代价，通常精确匹配优于需要转换。只改返回类型不能构成重载。
+- 默认实参|调用时省略末尾实参，就会采用当前可见声明中的默认值。普通非模板函数在默认项之后的参数通常也要有默认值。避免让一参数重载和带默认值的二参数重载同时匹配同一调用。
+- constexpr 与 static_assert|constexpr 函数满足条件时可以在编译期求值，也能接收运行时输入。static_assert 用常量表达式检查不变量，失败会阻止编译。C++20 的 consteval 用于要求立即求值的函数。
+! 两个重载若分别需要同样好的转换，调用可能产生歧义。写出带明确类型的字面量，比如 2 和 2.0，看看候选签名是否清晰。
+> 去掉第一次调用中的默认行为，显式传入 5 作为第二个实参。|scale(4, 5) 精确匹配两个整数的版本，结果为 20。小数重载不受影响。
+= 8 4.5
++
+#include <iostream>
+constexpr int scale(int n, int factor = 2) {
+    return n * factor;
+}
+double scale(double x) {
+    return x + 0.5;
+}
+static_assert(scale(3) == 6);
+int main() {
+    std::cout << scale(4) << ' ' << scale(4.0);
+    return 0;
+}
+~
+2-6|列出候选签名|候选一=int, int；候选二=double|整数版的第二项有默认值，它也可以接收一个参数。小数版只有一个参数。
+8|编译期核对规则|实参=3；默认因子=2；检查=6 等于 6|整数重载适合常量求值。若结果不满足断言，程序根本无法生成。
+10|根据表达式类型选择|scale(4)=8；scale(4.0)=4.5|4 是 int，4.0 是 double。分别选取第一个参数精确匹配的版本。
+?
+o|int tag(int) { return 1; }↵int tag(double) { return 2; }¦std::cout << tag(3) << ' ' << tag(3.0);|1 2|3 的类型是 int，3.0 的类型是 double，两个调用分别找到了精确匹配。
+b|补全默认实参，让 fee(7) 等价于 fee(7, 3)。只填数字。|3|默认实参写在参数声明的等号后。调用者如果提供第二个实参，就使用调用者的值。|int fee(int n, int rate = ___) { return n * rate; }
+m|一个 constexpr 函数接收从 std::cin 成功读到的普通 int 时，哪项正确？|在普通调用中可以运行时求值|必须在编译时就得到输入值|必须将它改成 consteval|constexpr 函数永远不能返回 int|constexpr 允许满足条件时参与常量求值，普通运行时调用同样合法。编译期断言的条件则必须是常量表达式。
+* 两档运费|定义 constexpr 函数 fee，按每件 3 元的默认费率计算。输入件数 n（0 至 1000）和模式 N 或 F。N 使用默认值，F 显式传入费率 5。输出总运费。保留给出的编译期检查。|在参数列表结尾给 rate 默认值。用静态断言验证默认费率和自定义费率，再根据输入调用。|2
+constexpr int fee(int n, int rate = 3) {
+    «return n * rate;»
+}
+static_assert(fee(2) == 6 && fee(2, 5) == 10);
+¦
+int n{};
+char mode{};
+if (!(std::cin >> n >> mode)) return 1;
+«std::cout << (mode == 'F' ? fee(n, 5) : fee(n));»
+:4 N|12
+:4 F|20
+:0 F|0
+:1000 N|3000
+:1 F|5
+
+# 字符串与 string_view|17
+将一行航线标识切成前缀和编号。用 std::string 保存文本，再用不拥有内存的视图观察其中一段，避免不必要的拷贝。
+- string 的所有权|std::string 自己管理字符序列，可复制、拼接、修改并查询 size()。s[i] 访问前要检查 i < s.size()，at(i) 在超出范围时抛出异常。长度是 char 单元数，并不等于汉字数。
+- 查找与子串|find 返回首次匹配的位置，未找到返回 npos。先判断是否找到再对位置加一。substr(pos, count) 的第二个参数是长度。std::string 的 substr 返回拥有数据的新字符串。
+- 视图的生存期|std::string_view 只保存一段字符的起点和长度，substr 返回子视图。底层存储必须仍存活且保持有效。视图末尾未必是零字节，传给只认 C 字符串的函数时要特别谨慎。
+! std::string_view v = s.substr(0, 2) 可能立即悬空，因为 s 是 std::string，产生的临时字符串在语句结束就销毁。先从 s 建立视图，再对视图调用 substr。
+> 把标识换成 EAST、A: 和 :B，观察 find 未命中与子串为空的区别。|示例只拒绝未找到冒号的情况。另两组会得到一个长度为 0 的视图。项目还会检查两端不能为空。
+= EAST 07
++
+#include <iostream>
+#include <string>
+#include <string_view>
+int main() {
+    std::string text = "EAST:07";
+    std::string_view all{text};
+    auto pos = all.find(':');
+    if (pos == std::string_view::npos) return 1;
+    auto name = all.substr(0, pos);
+    auto id = all.substr(pos + 1);
+    std::cout << name << ' ' << id;
+    return 0;
+}
+~
+5-6|先有所有者|text=EAST:07；all 长度=7|字符串拥有字符，all 引用它们。这些字符在整个操作期间没有迁移。
+7-8|定位分隔符|pos=4；分隔符=:|索引 4 的字符是冒号。先排除 npos 才能安全地给位置加一。
+9-10|切成两个视图|name=[0,4)；id=[5,7)|第一个视图长 4。第二个从 5 开始，省略长度时一直取到末尾。
+11|输出指定范围|name=EAST；id=07|输出流按照各自的长度读取两个视图，保留编号中的前导零。
+?
+o|std::string a = "bay";↵auto b = a;↵b[0] = 'M';↵b += '!';↵std::cout << a << ' ' << b;|bay May!|b 是独立的 string 副本，对首字母的改写和追加字符都只影响 b。
+b|补全静态常量名，检测找不到斜杠的状态。|npos|find 的失败值是 std::string::npos。在确认命中之前不要对返回位置直接加一。|auto pos = s.find('/');↵if (pos == std::string::___) return 1;
+m|s 是仍然存活且后续不修改的 std::string。以下哪种写法能得到指向它前两个字符的稳定视图？假设长度足够。|std::string_view{s}.substr(0, 2)|std::string_view{s.substr(0, 2)}|std::string_view{std::string("ab")}|std::string_view{s + "!"}.substr(0, 2)|先从 s 构造视图再取子视图，底层仍是 s 的存储。其他选项都让视图依赖马上被销毁的临时字符串。
+* 阶段项目 · 拆分航线标识|输入一行不超过 100 个 ASCII 字符。有效格式为非空前缀、恰好一个冒号和非空编号。前缀与编号中允许空格，按原样保留。有效时输出编号、一个空格和前缀，否则输出 INVALID。|用拥有数据的 string 接收整行。先检查第一次查找结果、两边长度和第二个冒号，再从同一视图取两段交换顺序输出。|2
+std::string text;
+std::getline(std::cin, text);
+std::string_view v{text};
+«auto pos = v.find(':');
+if (pos == v.npos || pos == 0 || pos + 1 == v.size() ||
+    v.find(':', pos + 1) != v.npos) {
+    std::cout << "INVALID";
+} else {
+    std::cout << v.substr(pos + 1) << ' ' << v.substr(0, pos);
+}»
+:EAST:07|07 EAST
+:Old Pier:A9|A9 Old Pier
+:abc|INVALID
+::AB|INVALID
+:A:|INVALID
+:A:B:C|INVALID
+:|INVALID
+:Q:01 02|01 02 Q

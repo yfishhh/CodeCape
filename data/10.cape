@@ -1,0 +1,208 @@
+# array、vector 与失效规则|17
+长度固定的三座灯塔，和数量不断增加的观测记录，适合放在不同容器里。比较两种连续存储方式，再亲手跟踪 size 与 capacity 的变化。
+- 固定长度的 array|std::array<T, N> 把元素数量放在类型里，能按值复制、调用 size() 并参与标准算法。写 std::array<int, 3> a{} 可以把三个整数都置零。通过 at(i) 可做带异常的越界检查。
+- vector 的大小和容量|std::vector 可以在末尾 push_back 追加元素。size 是实际元素数，capacity 表示当前存储最多可容纳多少个元素。reserve 申请容量，不创建元素。resize 会实际增加或移除元素。
+- 迭代器与引用失效|vector 重新分配存储时，旧的指针、引用和迭代器全部失效。即使不重新分配，尾部追加也会让旧的 end() 失效。删除元素会使被删位置及其后面的迭代器和引用失效。
+! std::vector<int> a(3, 7) 有三个 7，而 std::vector<int> b{3, 7} 只有两个元素 3 和 7。reserve 后也不能用下标直接写到 size 以外。
+> 在追加 8 前调用 v.resize(3)，再观察大小和末项。|resize 先把 v 补成三个 0，再追加 8。所以输出的元素数是 4，末项仍为 8。
+= 3 1 8
++
+#include <iostream>
+#include <array>
+#include <vector>
+int main() {
+    std::array<int, 3> fixed{2, 5, 8};
+    std::vector<int> v;
+    v.reserve(fixed.size());
+    v.push_back(fixed.back());
+    std::cout << fixed.size() << ' ' << v.size() << ' ' << v.back();
+    return 0;
+}
+~
+5-6|选择两种长度|fixed.size=3；v.size=0|fixed 一开始就有三个整数。默认构造的 vector 里还没有元素。
+7|预留存储|v.capacity=至少 3；v.size=0|reserve 让容器为预期元素预留存储。此时 v[0] 仍然不可访问。
+8-9|真正加入元素|fixed.back=8；v.size=1；v.back=8|读取固定数组最后一项并追加。只有 push_back 才让元素数量从 0 变成 1。
+?
+b|补全容器模板名，声明恰有 4 个 int 的固定长度标准容器。|array|std::array 的第二个模板实参是编译期长度。{} 使这些 int 元素零初始化。|std::___<int, 4> values{};
+o|std::vector<int> v;↵v.reserve(10);↵v.resize(2, 7);↵v.push_back(5);↵std::cout << v.size() << ' ' << v[1] << ' ' << v.back();|3 7 5|reserve 没有创建元素。resize 创建两个 7，末尾追加 5，最后是三个元素。
+m|保存了指向 vector 首元素的指针，之后 push_back 确实引起了重新分配。下一步应怎样读取首元素？|从新容器重新取得首元素地址|仍可直接解引用旧地址|只要原下标小于新 size，旧指针就有效|用旧指针减去新首地址求偏移|重新分配会让所有旧元素地址失效。若要记位置，可在修改前存下下标，修改后核对范围再访问。
+* 追加滚动差值|输入 n（0 至 100）和 n 个整数，绝对值不超过 1000。把后一项减前一项的结果依次放到新的 vector，输出每个差值，数间一个空格。不足两项输出 EMPTY。|在 v.size() 至少为 2 时再计算预留长度，避免无符号下溢。从 i = 1 开始，push_back 每个差值。|2
+int n{};
+if (!(std::cin >> n) || n < 0 || n > 100) return 1;
+std::vector<int> v(n);
+for (auto& x : v) std::cin >> x;
+std::vector<int> diff;
+«if (v.size() >= 2) diff.reserve(v.size() - 1);
+for (std::size_t i = 1; i < v.size(); ++i)
+    diff.push_back(v[i] - v[i - 1]);»
+if (diff.empty()) std::cout << "EMPTY";
+for (std::size_t i = 0; i < diff.size(); ++i)
+    std::cout << (i ? " " : "") << diff[i];
+:4 2 9 9 5|7 0 -4
+:1 9|EMPTY
+:0|EMPTY
+:2 5 -5|-10
+:5 -3 -2 -1 0 1|1 1 1 1
+
+# 关联容器与结构化绑定|18
+想要知道每个港口出现几次，又要按名称排好输出，可以让键对应一个计数器。理解插入行为和遍历顺序，避免一次只读查询悄悄改变了数据。
+- set 与 map 的有序键|std::set<T> 保留按比较规则互不等价的键。std::map<K,V> 把键关联到值，默认按键从小到大遍历。查找、插入通常需要对数时间。多重版本 multiset 和 multimap 允许等价键。
+- 哈希表与无意插入|std::unordered_map 平均常数时间查找，最坏可退化到线性，遍历顺序没有排序保证。map 和 unordered_map 的 operator[] 对不存在的键会插入默认构造的值。仅检查是否存在可用 contains，查值可用 find。
+- 结构化绑定与遍历|for (const auto& [key, value] : counts) 把键值对拆成两个可读的名字，不复制整对数据。用 auto& 允许在规则内改写映射值，map 的键仍然是只读的。用 auto 则会复制。
+! 想找出现次数最多的键，不要假设 map 的最后一个元素就是它。map 的排序依据是键，频次是值，需要另外比较。
+> 把只读查询换成 count["Z"]，再次观察容器大小和遍历结果。|方括号会创建 Z 并给计数器置零，新条目会出现在遍历输出里。
+= 0 2↵A 1↵B 2
++
+#include <iostream>
+#include <string>
+#include <map>
+#include <set>
+#include <unordered_map>
+int main() {
+    std::map<std::string, int> count;
+    for (const auto* s : {"B", "A", "B"}) ++count[s];
+    bool seen = count.contains("Z");
+    std::cout << seen << ' ' << count.size() << '\n';
+    for (const auto& [key, value] : count)
+        std::cout << key << ' ' << value << '\n';
+    return 0;
+}
+~
+7-8|缺少时先建立条目|读入=B, A, B；映射=A→1, B→2|方括号第一次访问整数值时先变成 0，前置 ++ 再加一。第二次遇到 B 时计数已有 1。
+9-10|查询不存在的键|seen=false；size=2|contains 没有副作用。布尔值默认输出为 0 或 1，因此第一行得到 0 2。
+11-12|按键拆开每一项|第一对=A,1；第二对=B,2|map 默认顺序与插入次序无关。结构化绑定避免每次手写 first 和 second。
+?
+o|std::set<int> ids{4, 1, 4, 2};↵std::cout << ids.size() << ' ' << *ids.begin();|3 1|重复的 4 只保留一项，剩下 1、2、4。默认按升序组织，所以开头是 1。
+m|在 C++20 中，查询 std::unordered_map<int,int> m 是否含键 5，又不希望插入任何元素，该用哪一项？|m.contains(5)|m[5] != 0|++m[5]|m.emplace(5, 0)|contains 直接给出是否存在。方括号访问缺少的键会创建条目，且值为 0 仍可能是已存在的合法数据。
+b|补一个符号，避免复制并允许 value 的增加反映到原 map 中。|&|auto& 让结构化绑定直接引用每个键值对。键不可改，映射值可以更新。|for (auto___ [key, value] : counts) { ++value; }
+* 最常到访的港口|输入 n（0 至 100）和 n 个由大写英文字母组成的非空港口名。输出出现次数最多的港口及次数。若并列，按字典序取最小。n 为 0 输出 EMPTY。|用 map 按键从小到大遍历，只在次数严格更大时替换最佳答案。空容器要单独处理。|2
+int n{};
+if (!(std::cin >> n) || n < 0 || n > 100) return 1;
+std::map<std::string, int> count;
+for (int i = 0; i < n; ++i) {
+    std::string s;
+    std::cin >> s;
+    «++count[s];»
+}
+«std::string best;
+int times = 0;
+for (const auto& [name, value] : count) {
+    if (value > times) { best = name; times = value; }
+}
+if (count.empty()) std::cout << "EMPTY";
+else std::cout << best << ' ' << times;»
+:5 BAY A BAY A BAY|BAY 3
+:4 Z B Z B|B 2
+:0|EMPTY
+:1 A|A 1
+:4 Z Q R S|Q 1
+:4 AA A A AA|A 2
+
+# 双端队列、栈与优先队列|17
+普通乘客按序登船，撤销操作从最后一步开始，急件又可能要最先处理。看清下一个要取走的元素是谁，就能挑出合适的容器。
+- deque 与两端操作|std::deque 支持两端插入、删除和按下标访问，适合需要从前后两端取值的序列。它不保证整段元素连续，不能像普通数组一样假定首地址加任意偏移就能遍历。
+- stack 和 queue|std::stack 后进先出，用 top 读取栈顶。std::queue 先进先出，用 front 读取队首。两者的 pop 都只负责移除，不返回元素。访问和弹出之前都要保证非空。
+- priority_queue 与比较规则|std::priority_queue 默认让最大元素在 top。以 std::greater<int> 作为比较类型可以建立最小堆。查看堆顶通常是常数时间，插入和移除需对数时间。相同优先级不保证先来先出。
+! 先存值再 pop，不要保存指向被弹出元素的引用继续使用。若业务要求同优先级按到达次序处理，需要把序号也纳入比较。
+> 去掉优先队列声明里的第二、第三个模板参数，改成默认最大堆，预测第三项。|队列和栈不会变化。默认最大堆的堆顶为 9。
+= 4 9 2
++
+#include <iostream>
+#include <deque>
+#include <stack>
+#include <queue>
+#include <vector>
+#include <functional>
+int main() {
+    std::queue<int> line;
+    std::stack<int> undo;
+    std::priority_queue<int, std::vector<int>, std::greater<int>> urgent;
+    for (int x : {4, 2, 9}) {
+        line.push(x);
+        undo.push(x);
+        urgent.push(x);
+    }
+    std::cout << line.front() << ' ' << undo.top() << ' ' << urgent.top();
+    return 0;
+}
+~
+8-10|对比三种规则|line=先进先出；undo=后进先出；urgent=最小优先|都存整数。最小堆传入 greater 比较类型，使小值位于堆顶。
+11-14|按相同的顺序添加|输入=4 → 2 → 9；数量=各 3 个|三个容器获得完全相同的数据，但按照不同规则组织访问顺序。
+16|只查询，不删除|队首=4；栈顶=9；堆顶=2|先来的是 4，最后来的是 9，数值最小的是 2。读取这些位置并不会移除元素。
+?
+o|std::deque<int> q{2, 3};↵q.push_front(1);↵q.push_back(8);↵q.pop_front();↵std::cout << q.front() << ' ' << q.back();|2 8|前面加入 1 后，尾部加入 8，再从头移走 1。剩余 2、3、8。
+m|要从非空 std::queue<int> q 取走并保存队首，哪种写法正确？|int x = q.front(); q.pop();|int x = q.pop();|q.pop(); int x = q.front();|int x = q.top(); q.pop();|front 读取当前队首，pop 只移除并返回 void。先弹出再访问可能已变成空队列。
+b|只填标准比较模板名，使整数优先队列最小值位于 top。|greater|priority_queue 默认使用 less，最大元素在顶端。改用 greater 后最小元素优先。|std::priority_queue<int, std::vector<int>, std::___<int>> heap;
+* 保留最大的三个读数|输入 n（0 至 100）及 n 个 -1000 至 1000 的整数。保留最大的三个读数，允许重复，不足三个则保留全部。按升序输出保留项，空序列输出 EMPTY。|使用最小堆。每放入一个数，如果数量超过 3，就移走最小的一项。最后不断取堆顶即可得到升序。|2
+int n{};
+if (!(std::cin >> n) || n < 0 || n > 100) return 1;
+std::priority_queue<int, std::vector<int>, std::greater<int>> heap;
+for (int i = 0; i < n; ++i) {
+    int x{};
+    std::cin >> x;
+    «heap.push(x);
+    if (heap.size() > 3) heap.pop();»
+}
+«if (heap.empty()) std::cout << "EMPTY";
+while (!heap.empty()) {
+    std::cout << heap.top();
+    heap.pop();
+    if (!heap.empty()) std::cout << ' ';
+}»
+:5 8 2 9 1 4|4 8 9
+:2 5 4|4 5
+:0|EMPTY
+:5 3 3 3 3 1|3 3 3
+:4 -5 -4 -3 -6|-5 -4 -3
+:1 0|0
+
+# 迭代器、算法与 Lambda|20
+用几步标准算法完成清洗工作。先筛掉不合格的读数，再去除相邻的重复项，最后把结果按指定顺序展示。重点是每个算法处理的区间，以及哪些动作会实际改变容器长度。
+- 迭代器的半开区间|begin 指向第一个元素，end 是尾后位置。标准算法通常接收 [first, last)。find 找不到时返回 last，必须先比较再解引用。sort 需要随机访问迭代器，list 应使用它自己的 sort。
+- Lambda 捕获与比较|[k](int x) { return x < k; } 用值捕获一份 k。[&k] 引用外部变量，必须保证它仍存活。排序比较器需要满足严格弱序，元素和自己比较应为假，升序使用 <，不要用 <=。
+- 逻辑删除和实际删除|remove_if 把应保留的元素整理到前部，返回新的逻辑终点。unique 也只合并相邻等价项。两者都不改变 vector 的实际 size，随后要 erase 掉尾部。C++20 还提供 std::erase_if。
+! unique 只合并相邻重复项。如果希望忽略原顺序并做全局去重，先排序再 unique，最后删除无用尾段。
+> 把阈值改成 5，先预测 remove_if 保留的元素，再看排序去重后的输出。|只剩一个 7。若阈值升到 8，剩下空容器，示例循环将没有输出。
+= 2 4 7
++
+#include <iostream>
+#include <vector>
+#include <algorithm>
+int main() {
+    std::vector<int> v{4, 1, 2, 4, 7};
+    int k = 2;
+    auto stop = std::remove_if(v.begin(), v.end(), [k](int x) { return x < k; });
+    v.erase(stop, v.end());
+    std::sort(v.begin(), v.end());
+    v.erase(std::unique(v.begin(), v.end()), v.end());
+    for (std::size_t i = 0; i < v.size(); ++i)
+        std::cout << (i ? " " : "") << v[i];
+    return 0;
+}
+~
+5-7|生成筛选条件|k=2；保留前缀=[4,2,4,7]；size=5|谓词对 1 返回真，这项被过滤。remove_if 返回逻辑末尾，尾部此时不能当作有效结果。
+8-9|删尾并排序|size=4；v=[2,4,4,7]|erase 改变物理长度，sort 让相同读数排到一起。
+10|压缩相邻重复项|逻辑结果=[2,4,7]；size=3|unique 只保留连续的 4 中的一个，随后 erase 真正清除多余位置。
+11-12|输出有效范围|下标=0,1,2；结果=2 4 7|使用更新后的 size 遍历，永远不会读到尾后位置。
+?
+b|用 find 查找后，补全成员函数名，在解引用前排除查找失败。|end|find 的失败结果等于所传区间的右端点。end() 自身不能解引用。|auto it = std::find(v.begin(), v.end(), 5);↵if (it != v.___()) std::cout << *it;
+o|int k = 3;↵auto a = [k] { return k; };↵auto b = [&k] { return k; };↵k = 8;↵std::cout << a() << ' ' << b();|3 8|a 在创建时复制了 k 的值 3。b 保留引用，调用时读到已经改成 8 的 k。
+m|在 vector 上调用 std::remove_if 后，若要让 size 等于保留项数量，下一步应该做什么？|用 erase 删除新逻辑终点到原 end 的区间|调用 reserve 缩小容量|不做任何事，size 已变化|对整个 vector 再调用 reverse|remove_if 重排并返回逻辑终点，不知道如何改变外部容器大小。只有容器的 erase 等操作才会移除元素。
+* 阶段项目 · 清洗观测记录|输入 n 和阈值 k，随后输入 n 个整数。0 ≤ n ≤ 120，所有值和阈值都在 -1000 至 1000。删去小于 k 的项，去重，按降序输出。若结果为空输出 EMPTY。|用捕获 k 的 Lambda 配合 remove_if 和 erase 过滤，再按严格大于排序。让相同元素相邻后用 unique 和 erase 去重。|3
+int n{}, k{};
+if (!(std::cin >> n >> k) || n < 0 || n > 120) return 1;
+std::vector<int> v(n);
+for (auto& x : v) std::cin >> x;
+«v.erase(std::remove_if(v.begin(), v.end(),
+    [k](int x) { return x < k; }), v.end());
+std::sort(v.begin(), v.end(), [](int a, int b) { return a > b; });
+v.erase(std::unique(v.begin(), v.end()), v.end());»
+if (v.empty()) std::cout << "EMPTY";
+for (std::size_t i = 0; i < v.size(); ++i)
+    std::cout << (i ? " " : "") << v[i];
+:6 2 4 1 2 4 7 2|7 4 2
+:3 9 1 2 3|EMPTY
+:0 0|EMPTY
+:4 -3 -3 -3 -5 -1|-1 -3
+:5 0 0 0 0 0 0|0
+:6 -1 -1 2 0 1 2 1|2 1 0 -1

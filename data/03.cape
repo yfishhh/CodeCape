@@ -1,0 +1,212 @@
+# 数组、下标与长度|14
+同一条航线每天有一个客流量。用一段连续的存储空间装下这些数，找出峰值日期，并能解释为什么同样的长度公式放进函数就可能出错。
+- 数组初始化与下标|int a[4] = {7, 5} 依次初始化前两项，其余补零。元素类型相同，地址连续。下标从 0 数起，最后一个是 3。用 a[i] 读写第 i + 1 个元素。
+- 元素个数与 sizeof|在能看到实际数组定义的地方，sizeof a 得到整个数组的字节数，除以 sizeof a[0] 得到元素数。长度和下标常用 size_t 存放，输出用 %zu。
+- 数组形参与长度传递|数组表达式在多数场合转换成指向首元素的指针。函数形参中的 int a[] 会调整为 int *a，无法从指针本身推回元素数。把长度也传进去，访问前确认 i < n。
+! 越界后不保证立刻报错。读取 a[n] 并不能探测数组是否还有空间。查最大值之前要先处理空数组，避免直接读取不存在的 a[0]。
+> 把比较符 > 改成 >=，判断两个相同的峰值中会保留哪一个。|严格大于时保留最早位置。等于也更新时将选择最后一次出现的位置。
+= 2 9
++
+#include <stdio.h>
+size_t peak(const int a[], size_t n) {
+    size_t best = 0;
+    for (size_t i = 1; i < n; ++i) {
+        if (a[i] > a[best]) best = i;
+    }
+    return best;
+}
+int main(void) {
+    int loads[] = {3, 9, 2, 9, 4};
+    size_t n = sizeof loads / sizeof loads[0];
+    size_t k = peak(loads, n);
+    printf("%zu %d\n", k + 1, loads[k]);
+    return 0;
+}
+~
+10-12|把长度交给函数|loads=[3,9,2,9,4]；n=5|sizeof loads 包括五个整数。传给 peak 的是首元素地址和元素数，已知至少有一项。
+3-5|找到更高的值|i=1；best=1|初始把第一个元素当作候选。9 大于 3，更新下标为 1。
+4-5|平局保留最早|i=3；best=1|2 没超过 9，第二个 9 也没严格超过它。最后的 4 同样不会更新候选。
+7,13|从下标换算为日期|k=1；日期=2；客流=9|把下标加一后是面向使用者的第 2 天。读取数组时仍用原下标。
+?
+o|int a[5] = {8, 6};↵a[3] = a[0] - a[1];↵printf("%d %d %d", a[2], a[3], a[4]);|0 2 0|初始时未明确给出的三项都补零，之后只有下标 3 的元素被改为 2。
+b|补全分母以得到数组元素数。只填单个元素的表达式，使用下标 0。|a[0]∥(a[0])|总字节数除以一个元素的字节数，可以在定义数组的作用域获得长度。|long a[] = {1, 2, 3};↵size_t n = sizeof a / sizeof ___;
+m|定义 void print(int a[]) 后，若要遍历调用者给出的任意长度数组，可靠的方案是？|增加一个长度参数|在函数中用 sizeof a 除以 sizeof a[0]|读到数值 0 就一定是末尾|读到访问异常再停止|参数 a 会调整为指针，即使写成 int a[100]，也不会随调用传递真实数组长度。
+* 低潮出现在哪里|输入 n（1 至 80），再输入 n 个整数，范围 -1000 至 1000。找出最小值、它第一次出现的下标和它的总出现次数，以空格分隔。下标从 0 开始。|用第一项作为最小值。发现更小值时重置下标和计数，发现相等值时只增加计数。|2
+int a[80], n;
+if (scanf("%d", &n) != 1 || n < 1 || n > 80) return 1;
+for (int i = 0; i < n; ++i)
+    if (scanf("%d", &a[i]) != 1) return 1;
+«int best = 0, count = 1;
+for (int i = 1; i < n; ++i) {
+    if (a[i] < a[best]) {
+        best = i;
+        count = 1;
+    } else if (a[i] == a[best]) {
+        ++count;
+    }
+}
+printf("%d %d %d\n", a[best], best, count);»
+:5↵7 -2 1 -2 6|-2 1 2
+:1 9|9 0 1
+:4 0 0 0 0|0 0 4
+:5 2 2 2 1 0|0 4 1
+:6 3 3 1 2 1 1|1 2 3
+
+# 二维数组与矩阵|15
+用每行代表一个码头、每列代表一个时间段的表格练习嵌套循环。先区分行和列，再学会把整行交给函数。
+- 数组的数组|int a[2][3] 是包含两行的数组，每一行又是 3 个 int 的数组。a[r][c] 先选第 r 行，再取其中第 c 列。按行依次存储，每行内部的元素连续。
+- 嵌套循环与重置|外层循环选行，内层循环选列。要计算每行的和，就在每轮外层循环开始时清零。若算整个矩阵的总和，就把累加器放在两层循环外。
+- 行类型与参数|int a[][3] 作为参数时调整为指向含 3 个 int 的数组的指针，列数决定跨到下一行需要跳过多少个元素。它与 int ** 的数据布局不同。行数另外传入。
+! 从 a[0][2] 再往右访问 a[0][3] 已超出本行，即使下一行物理位置紧挨着它。请明确更新行号并把列号归零。
+> 把第二行改为 {7, 8, 9}。再把 sum 的声明移到外层循环前，比较变化。|正常输出 6 和 24。若不再每行清零，会得到累计值 6 和 30。
+= 6↵15
++
+#include <stdio.h>
+void row_sums(int a[][3], int rows) {
+    for (int r = 0; r < rows; ++r) {
+        int sum = 0;
+        for (int c = 0; c < 3; ++c)
+            sum += a[r][c];
+        printf("%d\n", sum);
+    }
+}
+int main(void) {
+    int a[2][3] = {{1, 2, 3}, {4, 5, 6}};
+    row_sums(a, 2);
+    return 0;
+}
+~
+11-12|组织行列|行数=2；列数=3|外层大括号包住两行。调用 row_sums 时，函数知道每一行有三列。
+3-7|计算首行|r=0；sum=1 + 2 + 3|内层从 c 等于 0 走到 2。三项相加得到 6，随即打印。
+3-4|进入第二行|r=1；sum=0|上轮的 sum 已离开其作用域。现在重新初始化计数器，首行的 6 不再参与累加。
+5-7|累加第二行|c=0 → 1 → 2；sum=15|依次读取 4、5、6，最终打印 15，然后外层循环也结束了。
+?
+m|下列哪个表达式表示第 2 行第 3 列的整数？这里行号和列号均从 1 开始描述。|a[1][2]|a[2][3]|a[2][1]|a[1][3]|两维下标都从零起算，行号减一得 1，列号减一得 2。|int a[2][3];
+o|int a[2][2] = {{1, 7}, {3, 5}};↵for (int c = 0; c < 2; ++c) {↵    int s = 0;↵    for (int r = 0; r < 2; ++r) s += a[r][c];↵    printf("[%d]", s);↵}|[4][12]|外层选列，内层选行。第一列为 1 + 3，第二列为 7 + 5，每列重置 s。
+b|补全列数，使下面函数能接收 int grid[8][5]。|5|参数第一维可以省略，列数决定行类型。这里每一行是 5 个 int。|void visit(int grid[][___], int rows);
+* 转置航线表|输入行数 r 和列数 c，范围均为 1 至 8，再按行给出 r × c 个整数，每个介于 -99 和 99。输出转置后的 c 行 r 列矩阵，同行元素用单个空格隔开，行末无空格。|按原列号做外层循环，原行号做内层循环。每行从第二个元素开始先写空格。|2
+int a[8][8], r, c;
+if (scanf("%d%d", &r, &c) != 2) return 1;
+if (r < 1 || r > 8 || c < 1 || c > 8) return 1;
+for (int i = 0; i < r; ++i)
+    for (int j = 0; j < c; ++j)
+        if (scanf("%d", &a[i][j]) != 1) return 1;
+«for (int j = 0; j < c; ++j) {
+    for (int i = 0; i < r; ++i) {
+        if (i) putchar(' ');
+        printf("%d", a[i][j]);
+    }
+    putchar('\n');
+}»
+:2 3↵1 2 3↵4 5 6|1 4↵2 5↵3 6
+:1 1↵-9|-9
+:1 4↵7 5 0 -2|7↵5↵0↵-2
+:3 1↵-1 4 8|-1 4 8
+:2 2↵4 3 2 1|4 2↵3 1
+
+# C 字符串的终点|16
+让程序读入一整行，保留中间的空格，并识别是否等于某个口令。理解字符串结尾的零字节，是许多文本处理问题的关键。
+- 终止符与 strlen|C 字符串以 '\0' 结束。char a[] = "sea" 需要 4 个字节，strlen(a) 只计第一个零字节前的字节数，结果为 3。UTF-8 中一个汉字可能占多个字节。
+- 有界读取与换行|fgets(buf, sizeof buf, stdin) 成功时最多存放容量减一的字符，再补零。读到换行且放得下时会保留它。先检查返回值，再用 strcspn 找第一个换行位置并改为 '\0'。
+- 文本比较和复制|strcmp(a, b) 返回 0 表示内容相同，负数或正数表示字典顺序。== 通常比较两个地址。复制时先确保目标能放下内容和终止符，已知长度 n 时可用 memcpy(dst, src, n + 1) 复制不重叠的缓冲区。
+! 读到的行不一定含换行。缓冲区满时还有剩余文字，最后一行也可能直接遇到文件结束。不能盲目删掉最后一个字符。
+> 把输入改为 sea wind，观察长度和比较结果。|中间的空格也会保留，长度为 8。strcmp 返回非零，输出 OTHER。
+< sea
+= 3 SAME
++
+#include <stdio.h>
+#include <string.h>
+int main(void) {
+    char buf[32];
+    if (!fgets(buf, sizeof buf, stdin)) return 1;
+    size_t end = strcspn(buf, "\r\n");
+    buf[end] = '\0';
+    size_t n = strlen(buf);
+    printf("%zu %s\n", n, strcmp(buf, "sea") == 0 ? "SAME" : "OTHER");
+    return 0;
+}
+~
+4-5|把一行放进缓冲区|容量=32；内容=sea\n\0|fgets 读取输入行时保留末尾换行，并在后面补一个零字节。
+6-7|安全去掉换行|end=3；内容=sea\0|前面三个字节都不是回车或换行。把位置 3 写成零，后面的内容不再属于字符串。
+8-9|按内容判断|n=3；比较结果=0|长度不含终止符。缓冲区里的文字和字面量 sea 完全相同，输出 SAME。
+?
+o|char s[8] = "lamp";↵s[2] = '\0';↵printf("%zu %zu %s", sizeof s, strlen(s), s);|8 2 la|整个数组的容量仍为 8。下标 2 变成零字节后，取长度和按字符串输出都在这里停下。
+b|补全函数名，让程序至多读取 19 个字符并保留行内空格。|fgets|fgets 的第二个参数是总容量，成功时会为末尾的零字节预留一个位置。|char name[20];↵if (___(name, sizeof name, stdin)) puts(name);
+m|条件中怎样检查两个有效的 C 字符串内容相同？|strcmp(a, b) == 0|a == b|strcmp(a, b) == 1|strlen(a) == strlen(b)|strcmp 返回零代表按字节比较相等。两个长度相同的字符串仍可能有不同内容。
+* 检查对称船名|输入一行最多 80 个可打印 ASCII 字符，可能为空。忽略行尾回车和换行，保留内部空格并区分大小写。若正读和反读一致输出 YES，否则输出 NO。空串也算对称。|用 fgets 读入并去掉行尾。只检查前半段，下标 i 对应 n - 1 - i，n 为零时不要先计算最后一项。|2
+char s[84];
+if (!fgets(s, sizeof s, stdin)) s[0] = '\0';
+«s[strcspn(s, "\r\n")] = '\0';
+size_t n = strlen(s);
+int ok = 1;
+for (size_t i = 0; i < n / 2; ++i) {
+    if (s[i] != s[n - 1 - i]) {
+        ok = 0;
+        break;
+    }
+}
+puts(ok ? "YES" : "NO");»
+:level|YES
+:boat|NO
+:|YES
+:a b a|YES
+:Aa|NO
+:abba|YES
+:ab cba|NO
+
+# 文本解析与错误检查|18
+读入数字不代表输入一定有效。为端口编号写一个严格的解析器，区分空输入、部分合法、超出范围，以及数字后仅有空白的情况。
+- 字符分类与转换|<ctype.h> 提供 isdigit、isspace、toupper 等函数。参数必须是 EOF 或可表示为 unsigned char 的值。用 char 数组时，先转换为 unsigned char，避免负字符值落在允许范围之外。
+- strtol 与结束位置|strtol(s, &end, 10) 允许前导空白和正负号，按十进制读取并返回 long，end 指向第一个没被解析的字符。end == s 表示没有成功读到数字。这里的 *end 取这个位置的字符。
+- 解析范围与 errno|先把 errno 置零。若结果无法用 long 表示，strtol 会设置 ERANGE。还要检查业务范围和剩余字符。区分合法的数值 0 和失败，不能只看返回值。
+! atoi 很难让调用者判断格式错误或溢出。在写入更小类型前，先确认数值落在目标范围内。
+> 依次输入 0、0012、12k、65536 和一串很长的 9，观察哪些通过。|示例接受 0 至 65535，按十进制处理前导零。非空白后缀和超出范围都会被拒绝。
+< 0042
+= 42
++
+#include <stdio.h>
+#include <stdlib.h>
+#include <errno.h>
+#include <ctype.h>
+int main(void) {
+    char line[96], *end;
+    if (!fgets(line, sizeof line, stdin)) return 1;
+    errno = 0;
+    long port = strtol(line, &end, 10);
+    int ok = end != line && errno != ERANGE;
+    while (isspace((unsigned char)*end)) ++end;
+    if (ok && *end == '\0' && port >= 0 && port <= 65535)
+        printf("%ld\n", port);
+    else
+        puts("INVALID");
+    return 0;
+}
+~
+6-9|尝试读取十进制|line=0042\n；port=42|把 errno 归零。基数是 10，所以开头的两个零不会导致按八进制读取。
+9-10|查看解析停止点|end 指向=\n；errno=0；ok=1|end 已离开字符串开头，说明读入了数字。42 在 long 可以表示的范围内。
+11|跳过末尾空白|原字符=\n；新字符=\0|isspace 识别换行，++end 移到下一字符。遇到零字节就停止。
+12-13|验证约束|范围=0 … 65535；结果=42|数字之后没有残留的其他字符，范围也合格。用 %ld 打印 long。
+?
+b|字符 ch 来自 char 数组。用哪个无符号字符类型转换后传给 isdigit？|unsigned char|负的普通 char 值不能直接传给字符分类函数。先转为 unsigned char，再通过整数提升传入。|int digit = isdigit((___)ch);
+o|const char *s = "  -27m";↵char *end;↵long n = strtol(s, &end, 10);↵printf("%ld %c", n, *end);|-27 m|strtol 跳过前导空白，接受负号，读到 m 前停止。end 指向未消费的字符 m。
+m|strtol 可能返回 LONG_MAX，怎样区分合法上界和正溢出？|调用前清零 errno，调用后检查 ERANGE|只看结果是否等于 LONG_MAX|看字符串是否包含数字 9|把结果强转为 int 再比较|有效输入也可能恰好是 LONG_MAX。先清除旧错误值，按 errno == ERANGE 检查超出 long 范围的情况。
+* 阶段项目 · 校验航线编号|输入一行至多 80 个 ASCII 字符。允许两端空白和一个可选正负号，中间必须是连续十进制整数。其数值在 1 至 999 内就输出去掉前导零的数，否则输出 INVALID。|保留 strtol 的结束指针。先确认确实读到了数字且未溢出，再越过尾部空白，检查已经到达零字节和业务范围。|2
+char s[84], *end;
+if (!fgets(s, sizeof s, stdin)) s[0] = '\0';
+«errno = 0;
+long id = strtol(s, &end, 10);
+int valid = end != s && errno != ERANGE;
+while (isspace((unsigned char)*end)) ++end;
+if (valid && *end == '\0' && id >= 1 && id <= 999)
+    printf("%ld\n", id);
+else
+    puts("INVALID");»
+:009|9
+:10A|INVALID
+:␠␠+999␠|999
+:0|INVALID
+:1000|INVALID
+:-2|INVALID
+:|INVALID
+:99999999999999999999999999999999|INVALID
+:7 2|INVALID

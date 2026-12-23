@@ -1,0 +1,44 @@
+{
+  "name": "codecape",
+  "version": "1.0.0",
+  "description": "CodeCape 离线 C17 与 C++20 课程、知识点复习和编程练习",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yfishhh/CodeCape.git"
+  },
+  "homepage": "https://github.com/yfishhh/CodeCape#readme",
+  "bugs": "https://github.com/yfishhh/CodeCape/issues",
+  "private": true,
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "build:desktop": "powershell.exe -NoProfile -File tools/desktop.ps1",
+    "verify": "node tools/verify.mjs",
+    "test": "node --test tests/engine.test.mjs && node tools/verify.mjs",
+    "test:ui": "node tools/build.mjs && node tests/flow.mjs && node tests/catalog.mjs && node tests/extras.mjs && node tests/layout.mjs",
+    "test:native": "powershell.exe -NoProfile -File tests/native.ps1 -AllPrograms",
+    "pack:windows": "powershell.exe -NoProfile -File tools/package.ps1"
+  },
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-cpp": "6.0.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.4",
+    "@fontsource-variable/noto-sans-sc": "5.3.2",
+    "@fontsource-variable/plus-jakarta-sans": "5.3.1",
+    "@fontsource/jetbrains-mono": "5.3.1",
+    "@lezer/highlight": "1.2.5",
+    "codemirror": "6.0.2",
+    "lucide-react": "0.561.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "@resvg/resvg-js": "2.6.2",
+    "esbuild": "0.27.7",
+    "playwright-core": "1.66.1"
+  }
+}

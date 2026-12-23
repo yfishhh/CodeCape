@@ -1,0 +1,247 @@
+# 文件流与逐行解析|19
+一行坏记录不应该吞掉下一行数据。先用文件流读出整行，再给这一行创建独立的字符串流。分开处理打开失败、格式不对和正常结束。
+- 文件流和资源生命周期|std::ifstream 用于读取，std::ofstream 用于写入。普通输出模式通常覆盖原文件，追加可用 std::ios::app。打开后先检查流状态。析构会关闭文件，若需要报告写入错误，可以主动 close 后再检查。
+- getline 与字符串流|while (std::getline(in, line)) 每次获取一行，再以 std::istringstream row(line) 按字段提取。每行有独立的流状态，上一行解析失败不会破坏下一行。std::ostringstream 可以在内存中组合输出。
+- 严格解析与状态恢复|解析完期望字段后，再尝试提取一个非空白字符。若还能读出内容，该行就有多余数据。重复利用流时要理解 failbit、eofbit 和 badbit，clear() 清状态，不会自动跳过导致失败的字符。
+! 直接用 while (!in.eof()) 会多处理一次失败的读取，碰到格式错误还可能一直循环。优先把读取动作本身放在循环条件中。
+> 在文件内容末尾追加一行 D 8，再把 B x 改成 B 1x。推算总数。|B 仍然含有非法后缀，新增的 D 合法。原来总数 7 变成 15。
+= 7
++
+#include <iostream>
+#include <fstream>
+#include <sstream>
+#include <string>
+int main() {
+    std::ofstream out("cape.txt");
+    out << "A 3\nB x\nC 4\n";
+    out.close();
+    if (!out) return 1;
+    std::ifstream in("cape.txt");
+    if (!in) return 1;
+    std::string line;
+    int sum{};
+    while (std::getline(in, line)) {
+        std::istringstream row(line);
+        std::string name;
+        int value{};
+        char extra{};
+        if ((row >> name >> value) && !(row >> extra)) sum += value;
+    }
+    if (in.bad()) return 1;
+    std::cout << sum;
+    return 0;
+}
+~
+6-11|从写入切换到读取|文件=cape.txt；记录=3 行|用本次运行的临时目录存放示例文件。先关闭输出流并检查结果，再打开输入流。
+14-19|检查第一行|name=A；value=3；sum=3|先读名字和整数，再试着读取额外字符。没有多余字段，计入 3。
+14-19|隔离解析失败|当前行=B x；sum=3|x 不能解析为整数，条件为假。row 的失败状态不会改变文件流 in。
+14-22|处理最后一行|当前行=C 4；sum=7|第三行重新创建 row，成功累计 4。文件正常结束后输出 7。
+?
+b|填标准文件流类型名，使变量用于从文件读取。|ifstream|std::ifstream 的默认打开方向是输入，构造完成后要检查是否成功。|std::___ in("readings.txt");↵if (!in) return 1;
+o|std::istringstream in("a 4\nb 6");↵std::string line;↵int sum{};↵while (std::getline(in, line)) {↵    std::istringstream row(line);↵    std::string k; int n{};↵    if (row >> k >> n) sum += n;↵}↵std::cout << sum;|10|getline 也会返回没有结尾换行但包含字符的最后一行。两行分别解析出 4 和 6。
+m|解析固定为“单词 整数”的一行，发现 B 12x 也被当成合法数据。完成两个字段的提取后应怎样检查？|尝试再提取 char，若成功则存在多余非空白内容|只要读出了 12 就接受|无条件调用 row.clear()|查看原行的字节数是否大于 2|按整数提取可以在 x 前停止。额外的字符提取默认跳过空白，能检测残留的非法后缀或多余字段。
+* 清点有效日志|从标准输入逐行读取到结束，最多 50 行。合法行包含一个非空的无空格标识和一个 0 至 1000 的十进制整数，两端允许空白，不接受多余字段。空行和坏行跳过。输出有效行数及数值总和。|外层 getline 不跨行混用字段。每轮创建独立的 istringstream，检查两个字段、范围和额外字符。|2
+std::string line;
+int count{}, sum{};
+while (std::getline(std::cin, line)) {
+    «std::istringstream row(line);
+    std::string name;
+    int n{};
+    char extra{};
+    if ((row >> name >> n) && n >= 0 && n <= 1000 && !(row >> extra)) {
+        ++count;
+        sum += n;
+    }»
+}
+std::cout << count << ' ' << sum;
+:A 7↵B z↵C 4|2 11
+:A 1x↵B 2 3↵C 0|1 0
+:|0 0
+:Sea 1000↵↵No -4↵Yes 7␠|2 1007
+:L 1001↵X 999999999999999999999|0 0
+:123 12↵K +3|2 15
+
+# C++20 范围与 span|19
+给一段连续数据建立不拥有内存的视图，然后按条件筛选和转换。区分原容器、连续片段和惰性表达式，避免为了每一小步都新建数组。
+- span 与连续存储|std::span<T> 以非拥有方式表示一段连续元素，可以从 array、普通数组或合适的 vector 构造。size 给出长度，subspan(offset, count) 选择子区间。std::span<const T> 通过该视图只读。
+- 范围算法与投影|C++20 的 std::ranges 算法常能直接接收整个范围。std::ranges::sort(v, {}, &Row::score) 先通过成员指针投影出比较键，再使用默认顺序。排序会改变可写的原容器。
+- 惰性适配与有效期|views::filter 按谓词挑选，views::transform 在访问时转换。管道运算符把步骤连接起来。这些视图通常到遍历时才逐项计算。保持来源对象、迭代器和被捕获引用在使用期间有效。
+! span 不延长数据的生存期。若 vector 扩容换了地址，就要重新取得 span。C++20 的 span 下标不会替你做通用的越界诊断。
+> 把筛选改为选择奇数，再把倍数改成 3，算出新的总和。|选定片段是 2、3、4，只有 3 是奇数，乘 3 后总和为 9。
+= 12
++
+#include <iostream>
+#include <algorithm>
+#include <ranges>
+#include <span>
+#include <vector>
+int main() {
+    std::vector<int> v{1, 2, 3, 4, 5};
+    std::span<const int> all{v};
+    auto part = all.subspan(1, 3);
+    auto even = part | std::views::filter([](int x) { return x % 2 == 0; });
+    auto twice = even | std::views::transform([](int x) { return x * 2; });
+    int sum{};
+    for (int x : twice) sum += x;
+    std::cout << sum;
+    return 0;
+}
+~
+7-9|先选取片段|范围=[1,4)；元素=2,3,4|offset 是起点，第二个数是长度。原始 vector 拥有全部元素，span 没有复制它们。
+10-11|描述计算规则|筛选=取偶数；映射=乘 2|构建惰性流水线，这几行没有先创建一份装着所有结果的新 vector。
+12-13|需要时取出结果|输入=2,3,4；产出=4,8|遍历时跳过 3，其他两项各乘 2 交给循环体。
+14|汇总|sum=12；原数据=1,2,3,4,5|仅仅从只读片段取值，变换产生的结果没有写回原始元素。
+?
+o|int a[] = {2, 4, 6, 8};↵std::span<int> s{a};↵auto part = s.subspan(1, 2);↵part[0] += 3;↵std::cout << a[1] << ' ' << part.size();|7 2|子视图引用原数组下标 1 和 2。改写 part[0] 就改写了 a[1]，长度仍为 2。
+b|补全标准范围算法名，按 score 对 rows 升序排序。|sort|第三个参数是成员投影，比较时会先取得 score，空花括号表示默认比较器。|struct Row { int score; };↵std::vector<Row> rows{{4}, {1}};↵std::ranges::___(rows, {}, &Row::score);
+m|从仍然存活的 vector 构造 views::transform，随后迭代结果，哪项描述最准确？|惰性视图通常在访问元素时计算变换|创建视图立即复制所有变换结果|视图总能在原容器销毁后继续使用|变换一定会原地改写每个元素|transform_view 保存变换规则，访问时按需计算。引用左值容器的视图依赖该容器的有效性，不会自动取得其所有权。
+* 片段中的平方和|输入 n、l、r 和 n 个整数。0 ≤ l ≤ r ≤ n ≤ 100，元素在 -100 至 100 之间。用只读 span 选取 [l, r)，再筛出正数并求其平方和。空区间输出 0。|subspan 的第二项要传 r - l。用 filter 选择正数，transform 计算平方，再遍历累加，期间不要改变原容器。|2
+int n{}, l{}, r{};
+if (!(std::cin >> n >> l >> r) || l < 0 || l > r || r > n || n > 100) return 1;
+std::vector<int> values(n);
+for (int& x : values) std::cin >> x;
+std::span<const int> all{values};
+long long sum{};
+«auto part = all.subspan(l, r - l);
+auto squares = part
+    | std::views::filter([](int x) { return x > 0; })
+    | std::views::transform([](int x) { return x * x; });
+for (int x : squares) sum += x;»
+std::cout << sum;
+:5 1 4 9 2 -3 4 8|20
+:0 0 0|0
+:4 0 4 -4 -3 -2 0|0
+:3 1 1 3 8 9|0
+:3 0 3 100 100 100|30000
+:4 2 4 1 2 3 4|25
+
+# 线程、互斥与原子操作|21
+让两个任务一起统计数据，主线程等它们结束之后再显示结果。并发程序首先要保证即使执行顺序不同，访问共享状态的规则也始终成立。
+- thread 与 join|构造 std::thread 会启动可调用对象。join 等待对应线程结束，并让之后的读取能够观察到它完成的工作。销毁仍可 join 的 std::thread 会调用 std::terminate。C++20 也可考虑能够自动等待的 std::jthread。
+- 数据竞争与互斥锁|多个线程未经同步访问同一普通对象，至少一个写入且操作彼此无先后保证，可能构成数据竞争并产生未定义行为。用同一 std::mutex 保护相关访问，std::lock_guard 在作用域结束时自动释放锁。
+- 原子计数与复合约束|std::atomic<int> 的 fetch_add 或 ++ 能不可分割地更新计数。单独的 load 和 store 不能自动合成原子的读改写。多个字段必须一起满足的条件，通常更适合用同一把锁保护。
+! join 只能保证等待之后再读结果，不能修复两个工作线程之间已经发生的数据竞争。不要在持有工作线程需要的锁时等待它结束。
+> 把第二个线程的次数改为 4，反复运行。为什么输出仍然确定？|一共执行 3 + 4 次。计数器用原子加，求和使用同一把互斥锁，且输出发生在两个 join 后，所以结果是 7 14。
+= 5 10
++
+#include <iostream>
+#include <thread>
+#include <mutex>
+#include <atomic>
+int main() {
+    std::atomic<int> count{0};
+    std::mutex gate;
+    int total{};
+    auto work = [&](int times) {
+        for (int i = 0; i < times; ++i) {
+            ++count;
+            std::lock_guard<std::mutex> lock(gate);
+            total += 2;
+        }
+    };
+    std::thread a(work, 3), b(work, 2);
+    a.join();
+    b.join();
+    std::cout << count.load() << ' ' << total;
+    return 0;
+}
+~
+6-9|初始化共享对象|count=0；total=0；互斥锁=gate|工作函数按引用访问 main 里的对象。它们都在两个线程结束后才离开作用域。
+16,10-11|提交两个任务|任务 A=3 次；任务 B=2 次|实际交错顺序没有规定。原子递增保证五次增量各自生效，不会相互覆盖。
+12-14|每一轮独占修改|持锁者=至多一个；每轮增量=2|同一把 gate 保护 total。每轮结束自动销毁 lock 并解锁，下一名持锁者才能更新。
+17-19|等待后再观察|count=5；total=10|两个线程都已完成，主线程看到最终累积值。中间状态次序不确定，最终结果确定。
+?
+b|主线程需要等待已启动的 worker 完成。补全成员函数名。|join|join 等待目标线程结束。detach 会放弃对线程的直接管理，不能实现这里的等待。|std::thread worker(run);↵worker.___();
+m|两个线程同时执行对普通 int total 的 ++，只在主线程最后 join。想让并发修改有效，哪种方案正确？|每次修改都用同一把 mutex 保护|给 total 加 volatile 就足够|两个线程各锁自己独立的一把锁|主线程在 join 前睡一会儿|普通 ++ 涉及读和写。两条线程使用同一把锁可以建立同步。volatile、独立锁和时间延迟都不能替代它。
+o|std::atomic<int> n{2};↵std::thread a([&] { n.fetch_add(3); });↵std::thread b([&] { n.fetch_add(4); });↵a.join(); b.join();↵std::cout << n.load();|9|原子加各执行一次。无论哪次先发生，主线程在 join 之后都会得到 2 + 3 + 4。
+* 并发清点包裹|输入两个整数 a、b，分别表示两名工作人员处理的包裹数，各在 0 至 10000 之间。两线程逐件累计同一原子计数器，结束后只由主线程输出总件数。|工作函数按引用捕获计数器，使用 ++ 或 fetch_add(1) 做原子更新。主线程等待两个线程结束后再 load。|2
+int a{}, b{};
+if (!(std::cin >> a >> b) || a < 0 || b < 0 || a > 10000 || b > 10000) return 1;
+std::atomic<int> total{0};
+auto work = [&](int n) {
+    «for (int i = 0; i < n; ++i) total.fetch_add(1);»
+};
+std::thread first(work, a), second(work, b);
+«first.join();
+second.join();
+std::cout << total.load();»
+:3 5|8
+:0 0|0
+:0 72|72
+:10000 10000|20000
+:931 764|1695
+:7000 3000|10000
+
+# 综合工程与回归测试|24
+把记录解析、状态更新和输出拆成独立的职责，为每个命令约定成功与失败行为。最后实现一份能连续处理多行输入的小型库存账本，并用测试保护已修好的边界。
+- 分层与纯函数|把外部输入输出和核心计算分开。一个纯函数在相同输入下给出相同结果，不偷偷改动外部状态。这样既能在 main 中组合，也能用小测试单独检查。不需要让每个函数都直接依赖 cin 和 cout。
+- 先验证再提交|先把一行命令解析到局部变量，完成字段、范围和业务约束校验后，再一次性更新数据。失败路径要保持原状态。查询应避免用 map 的方括号无意创建不存在的键。
+- 边界、断言与回归|为典型输入、刚好等于边界和边界外分别设计用例。用 assert 检查开发期内部约束，但不能依赖它处理用户输入，定义 NDEBUG 后断言可能移除。修复缺陷后把触发它的输入保留为回归测试。
+! 通过所有样例只能说明这些输入得到了期望输出。还要检查对象生存期、溢出、资源释放和复杂度。调试时优先缩小到能复现错误的最短操作序列。
+> 将第二次扣减改为 4，再加入“余额恰好为零”的断言。|第一次扣去 3 后剩下 4，第二次恰好扣光应成功。断言需要同步改成验证余额为 0。
+= 1 4↵0 4
++
+#include <iostream>
+#include <string>
+#include <sstream>
+#include <map>
+#include <cassert>
+bool enough(int stock, int n) {
+    return n > 0 && n <= stock;
+}
+bool take(int& stock, int n) {
+    if (!enough(stock, n)) return false;
+    stock -= n;
+    return true;
+}
+int main() {
+    assert(enough(3, 3) && !enough(3, 4) && !enough(3, 0));
+    int stock = 7;
+    for (int n : {3, 5}) {
+        bool ok = take(stock, n);
+        std::cout << ok << ' ' << stock << '\n';
+    }
+    return 0;
+}
+~
+6-8,15|先测一个小规则|等于库存=通过；超过库存=拒绝；请求为零=拒绝|纯函数只看两个输入，允许在读取任何命令之前直接测试最易出错的边界。
+16-18,10-12|第一次扣减成功|原库存=7；申请=3；新库存=4|enough 返回真，随后才执行减法，返回 true。
+17-19,10|第二次扣减被拒绝|原库存=4；申请=5；新库存=4|验证失败立即返回 false，没有触碰 stock。输出的第二列证明失败路径保持原状态。
+?
+m|库存程序中，哪一项最适合做能独立测试的纯函数？|根据两个传入整数返回库存是否足够|读取 cin 后修改全局库存|每次写一行文件日志|返回一个不断自增的静态计数|仅依赖显式参数、不会改变外部状态的函数，最容易重复验证和重用。
+o|std::map<std::string, int> stock{{"A", 3}};↵auto it = stock.find("B");↵if (it != stock.end()) --it->second;↵std::cout << stock.size() << ' ' << stock.at("A");|1 3|find 查不到 B 时不会插入任何键，条件失败也不会修改库存。原来的 A 仍然为 3。
+b|补全 <cassert> 提供的宏名，用于测试时验证预期结果。|assert|assert 适合检查开发期应成立的条件。它可被 NDEBUG 移除，因此不要把必需的业务操作放进表达式里。|int result = 2 + 3;↵___(result == 5);
+* 毕业项目 · 港口库存账本|每行一条命令，最多 100 行，读到结束。ADD 名称 数量 为货物入库，TAKE 名称 数量 为出库，成功输出新库存。GET 名称 查询数量，未登记视为 0。名称是无空白的非空单词，数量必须为 1 至 1000 的整数。库存不足、未知命令、空行、缺少或多余字段一律输出 ERR，且不改变库存。每条命令独占一行输出。|用 getline 按行隔离。先用 find 读取现值，GET 不创建条目。对更新命令验证字段是否恰好用完、数量是否合规，再检查扣减能否成立。全部通过后一次性写回。|3
+using Stock = std::map<std::string, int>;
+std::string apply_line(Stock& stock, const std::string& line) {
+    std::istringstream in(line);
+    std::string op, key;
+    if (!(in >> op >> key)) return "ERR";
+    «auto it = stock.find(key);
+    int old = it == stock.end() ? 0 : it->second;
+    char extra{};
+    if (op == "GET") {
+        if (in >> extra) return "ERR";
+        return std::to_string(old);
+    }
+    int n{};
+    if ((op != "ADD" && op != "TAKE") ||
+        !(in >> n) || n < 1 || n > 1000 || (in >> extra)) return "ERR";
+    if (op == "TAKE" && n > old) return "ERR";
+    int next = op == "ADD" ? old + n : old - n;
+    stock[key] = next;
+    return std::to_string(next);»
+}
+¦
+Stock stock;
+std::string line;
+while (std::getline(std::cin, line))
+    std::cout << apply_line(stock, line) << '\n';
+:ADD tea 5↵TAKE tea 2↵GET tea|5↵3↵3
+:GET salt↵TAKE salt 3↵GET salt|0↵ERR↵0
+:ADD A 2↵TAKE A 3↵GET A↵TAKE A 2↵GET A|2↵ERR↵2↵0↵0
+:ADD A 4x↵ADD A 0↵ADD A -1↵ADD A 1001↵GET A|ERR↵ERR↵ERR↵ERR↵0
+:ADD A 1↵ADD B 8↵GET A↵TAKE B 5↵ADD A 10↵GET B|1↵8↵1↵3↵11↵3
+:NOOP X↵ADD↵↵GET A 3↵ADD A 2 more↵GET A|ERR↵ERR↵ERR↵ERR↵ERR↵0
+:ADD sea 1000↵ADD sea 1000↵TAKE sea 1000|1000↵2000↵1000
+:ADD x 9999999999999999↵GET x|ERR↵0

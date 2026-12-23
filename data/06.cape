@@ -1,0 +1,256 @@
+# 文件读写与错误处理|18
+把一组数字写入临时目录里的文本文件，回到开头再读出来。每次运行都有独立的工作目录，示例结束后软件会清理文件。
+- 文件模式与关闭|fopen 返回 FILE *，失败得到 NULL。r 读已有文件，w 新建或截断，a 在末尾追加，+ 表示可读可写。完成后用 fclose 关闭，写文件还应检查关闭是否失败。
+- 文本与二进制|fprintf 和 fscanf 用文本格式读写。fread、fwrite 以固定大小的单元传送字节并返回完整单元数。Windows 下二进制文件要加 b，如 rb。直接保存结构体会受到字节序和填充的影响。
+- 流位置和状态|更新流上由写转读前要 fflush 或重新定位。用 fseek(f, 0, SEEK_SET) 回到开头，检查返回值。让读取操作控制循环，再用 ferror 检查错误。feof 只有在读取尝试触及文件末尾后才置位。
+! 以 w 模式打开已有文件会先清空它。做实验请使用示例的相对文件名，避免对真实文件执行覆盖操作。
+> 把写入的文字改成 2 4 X 8。观察 fscanf 到哪里停下。|前两项成功，遇到 X 时返回 0。示例把这种格式错误单独处理为 INVALID。
+= 15
++
+#include <stdio.h>
+int main(void) {
+    FILE *f = fopen("cape-log.txt", "w+");
+    if (!f) return 1;
+    if (fprintf(f, "3 5 7\n") < 0 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return 1;
+    }
+    int x, sum = 0, rc;
+    while ((rc = fscanf(f, "%d", &x)) == 1) sum += x;
+    int failed = ferror(f);
+    if (fclose(f) != 0 || failed) return 1;
+    if (rc == 0) puts("INVALID");
+    else printf("%d\n", sum);
+    return 0;
+}
+~
+3-4|建立可读写文件|模式=w+；起始位置=0|用运行目录中的相对路径打开文件。若打开失败，则在任何读写之前退出。
+5-8|写入并回到开头|文本=3 5 7\n；位置=0|fprintf 写入内容。成功后 fseek 定位到开头，为接下来从头读取做好准备。
+9-10|按整数扫描|x=3 → 5 → 7；sum=15|fscanf 每成功匹配一次就加一次，读到末尾后停止。rc 记录最后一次读取的状态。
+11-14|区分状态并关闭|ferror=0；rc=EOF|未发生读错误，关闭也成功。循环因正常到达末尾结束，因此显示数值结果。
+?
+m|要保留原日志内容，并把后续文本写入文件末尾，选择哪种 fopen 模式？|"a"|"w"|"r"|"w+"|a 以追加方式打开已有文件，不存在时创建。w 和 w+ 会截断原内容，r 只读。
+o|FILE *f = fopen("unit.bin", "w+b");↵if (!f) return 1;↵unsigned char a[3] = {4, 8, 9}, b[4] = {0};↵size_t w = fwrite(a, 1, 3, f);↵rewind(f);↵size_t r = fread(b, 2, 2, f);↵printf("%zu %zu %u", w, r, (unsigned)b[1]);↵fclose(f);|3 1 8|写入 3 个单字节。读取以两个字节为一个完整单元，三个字节只够一个完整单元。第 2 个字节值为 8。|假设文件操作成功，这段二进制读写代码输出什么？
+b|填一个定位基准宏，让文件位置回到开头。|SEEK_SET|SEEK_SET 从开头计算偏移。返回 0 表示定位成功，下一次读将从文件起点开始。|if (fseek(f, 0, ___) != 0) return 1;
+* 读回日志的最大值|输入一行由空格分隔的整数，最多 30 个，绝对值不超过 1000，也可能为空。框架已把它写进文件。请将文件定位到开头并逐项读回，输出最大值。无数据输出 EMPTY。|用 fseek 后循环调用 fscanf。用 found 标记是否已经记录第一项。读取错误要在关闭前用 ferror 判断。|2
+char line[256];
+if (!fgets(line, sizeof line, stdin)) line[0] = '\0';
+FILE *f = fopen("values.txt", "w+");
+if (!f) return 1;
+if (fputs(line, f) == EOF) { fclose(f); return 1; }
+«if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 1; }
+int x, best = 0, found = 0;
+while (fscanf(f, "%d", &x) == 1) {
+    if (!found || x > best) best = x;
+    found = 1;
+}
+int failed = ferror(f);
+if (fclose(f) != 0 || failed) return 1;
+if (found) printf("%d\n", best);
+else puts("EMPTY");»
+:-10 -3 -50|-3
+:0 10 8 10|10
+:|EMPTY
+:1000|1000
+:-1 0|0
+
+# 函数指针与排序回调|18
+排序步骤交给标准库，升序还是降序由自己的函数决定。理解函数指针的写法，也就能读懂为什么比较函数要接收两个看不到具体类型的地址。
+- 函数指针的声明|int (*op)(int, int) 声明一个指针，它指向接收两个 int 并返回 int 的函数。函数名可以转换成函数指针，通过 op(a, b) 调用。括号区分函数指针和返回指针的函数。
+- void 指针与类型恢复|void * 可携带任意对象指针的值，但不知道所指元素的类型和大小。qsort 将数组元素的地址传给比较器。按真实元素类型取回 const int * 再解引用，保留只读限制。
+- 比较器的约定|qsort 接收首地址、元素数、单项大小和比较函数。比较器对先后顺序返回负、零、正。用 (a > b) - (a < b) 避免直接相减溢出。qsort 不保证相等元素原有次序。
+! 函数指针的参数类型和返回类型必须匹配。强制转换不匹配的函数指针再调用，不能让原函数自动适应错误的约定。
+> 交换比较器里两个比较式的位置，预测排序结果。|将 (x > y) - (x < y) 改成 (x < y) - (x > y)，就会得到 8 8 3 1。
+= 1 3 8 8
++
+#include <stdio.h>
+#include <stdlib.h>
+static int cmp(const void *a, const void *b) {
+    int x = *(const int *)a;
+    int y = *(const int *)b;
+    return (x > y) - (x < y);
+}
+int main(void) {
+    int v[] = {8, 1, 8, 3};
+    qsort(v, 4, sizeof v[0], cmp);
+    for (int i = 0; i < 4; ++i) printf("%s%d", i ? " " : "", v[i]);
+    return 0;
+}
+~
+9-10|传递比较规则|元素数=4；比较器=cmp|qsort 获得数组起点、每个元素的字节数和可回调函数。执行时由库自行决定比较顺序。
+3-6|看一次可能的比较|假设 x=8；假设 y=1；结果=1|比较器按 int 解释输入地址。若收到 8 和 1，返回正数，表示 8 应该在 1 后面。
+6|处理相等情况|x=8；y=8；结果=0|两个关系都为假，相减得零。两个 8 的相对顺序不影响这里的数值输出。
+10-11|读取已排序数组|v=[1,3,8,8]|qsort 在原数组上完成排列，之后只需从前往后输出。
+?
+b|填一个符号，使 op 成为指向函数的指针。|*|(*op) 的括号让星号先与 op 结合，外面的参数列表描述所指函数。|int add(int a, int b) { return a + b; }↵int (___op)(int, int) = add;
+o|int n = 14;↵const void *raw = &n;↵const int *value = raw;↵printf("%d", *value + 1);|15|C 允许在对象指针和 void 指针之间进行相应转换。恢复成指向 int 的只读指针后取得 14。
+m|qsort 升序比较两个任意 int，哪种写法能避免有符号减法溢出，还能按要求返回三种符号？|(x > y) - (x < y)|x - y|x > y|x == y|关系表达式的结果只可能是 0 或 1，两者相减只能得到 -1、0、1。直接用极大值减极小值可能溢出。
+* 按绝对值排序|输入 n（1 至 60）及 n 个 -10000 到 10000 之间的整数。用 qsort 按绝对值升序输出，绝对值相同则按原值升序。用空格分隔。|先比较 abs(x) 和 abs(y)，相等时再比 x 和 y。输入范围保证绝对值可用 int 表示。|2
+static int compare(const void *a, const void *b) {
+    «int x = *(const int *)a, y = *(const int *)b;
+    int ax = abs(x), ay = abs(y);
+    if (ax != ay) return (ax > ay) - (ax < ay);
+    return (x > y) - (x < y);»
+}
+¦
+int a[60], n;
+if (scanf("%d", &n) != 1 || n < 1 || n > 60) return 1;
+for (int i = 0; i < n; ++i)
+    if (scanf("%d", &a[i]) != 1) return 1;
+«qsort(a, (size_t)n, sizeof a[0], compare);»
+for (int i = 0; i < n; ++i) printf("%s%d", i ? " " : "", a[i]);
+:5 3 -1 1 0 -2|0 -1 1 -2 3
+:3 2 -2 2|-2 2 2
+:1 9|9
+:4 -8 -7 -6 -5|-5 -6 -7 -8
+:5 10000 -10000 0 -1 1|0 -1 1 -10000 10000
+
+# 单链表与安全删除|20
+数组按下标找位置，链表从头结点沿 next 一步步前进。用指向链接的指针删除节点，可以让删除首节点和中间节点使用同一套代码。
+- 自引用结构与头插|结构体不能直接包含一个同类型的完整对象，但可以有指向同类型节点的指针。头插时先让新节点的 next 指向旧头，再改写 head。空链表用 NULL 表示。
+- 遍历与链接重定向|从 head 出发，在非空时访问当前节点并顺着 next 前进。Node **link 指向通往当前节点的那个指针，可能是 &head，也可能是前一节点的 next 的地址。
+- 摘链与释放顺序|删除节点时先保存待删地址，让前一条链接绕过它，再 free。释放后不能再取它的 next。清理整条链表也是先保存后继，再释放当前节点。由分配方式决定能否 free。
+! 连续删除多个匹配节点时，删除后应重复检查刚接过来的新节点。此时如果直接向后移动，紧挨着的匹配项就会被漏掉。
+> 把值为 2 的两个节点都改成 3，预测链表内容。|现在没有和目标值 2 匹配的节点，原链按 3、3、1 的次序保留。
+= 1
++
+#include <stdio.h>
+#include <stdlib.h>
+typedef struct Node { int v; struct Node *next; } Node;
+int main(void) {
+    Node a = {1, NULL}, b = {2, &a}, c = {2, &b};
+    Node *head = &c;
+    Node **link = &head;
+    while (*link) {
+        Node *p = *link;
+        if (p->v == 2) *link = p->next;
+        else link = &p->next;
+    }
+    for (Node *p = head; p; p = p->next) printf("%d", p->v);
+    return 0;
+}
+~
+5-7|建立测试链|head=c → b → a；link=→ head|这三个节点是自动对象，只做摘链演示，不需要也不能用 free 释放。
+8-10|跳过首节点|p=c；head=b → a|c 的值为 2。*link 就是 head，把它改成指向 b。link 自己仍指向 head。
+8-10|再次检查新首节点|p=b；head=a|b 也匹配，所以再次改写 head。若每轮都前进一步，就会漏掉 b。
+11,13|保留最后一个节点|p=a；a.next=NULL|a 的值是 1，保留它，把 link 移到 a.next 的地址。下一轮发现结束，只打印 1。
+?
+b|补全结构体标记名，让 next 指向同类型节点。|Node|结构体名在定义内部就可以用于声明指向自身的指针，指针大小不需要知道整个节点的大小。|struct Node { int value; struct ___ *next; };
+o|struct N { int v; struct N *next; };↵struct N a = {3, NULL}, b = {8, &a};↵struct N *head = &b;↵head = head->next;↵printf("%d", head->v);|3|原来 head 指向 b，b.next 指向 a。更新头指针后，访问的是 a 的值 3。
+m|p 是用 malloc 创建的当前节点，link 指向进入该节点的链接。下列哪种删除顺序有效？|*link = p->next; free(p);|free(p); *link = p->next;|free(link); free(p);|p = NULL; free(p);|读 next 时节点必须仍有效。先重连，后释放。不能释放存放指针的 link，也不能先丢掉唯一能找到原节点的指针。
+* 删除所有指定值|输入 n、目标值 k 和 n 个整数。0 ≤ n ≤ 80，数值均在 -1000 至 1000 内。框架按原顺序建立动态链表。补全删除函数，释放所有匹配节点。输出剩余值，空链表输出 EMPTY。|用 Node **link 指向可改写的链接。命中时将它接到下一个节点再 free，未命中才把 link 移到 next 的地址。|3
+typedef struct Node { int v; struct Node *next; } Node;
+static void erase(Node **link, int k) {
+    «while (*link) {
+        Node *p = *link;
+        if (p->v == k) {
+            *link = p->next;
+            free(p);
+        } else {
+            link = &p->next;
+        }
+    }»
+}
+static void clear(Node *p) {
+    while (p) {
+        Node *next = p->next;
+        free(p);
+        p = next;
+    }
+}
+¦
+int n, k;
+if (scanf("%d%d", &n, &k) != 2 || n < 0 || n > 80) return 1;
+Node *head = NULL, **tail = &head;
+for (int i = 0; i < n; ++i) {
+    Node *q = malloc(sizeof *q);
+    if (!q || scanf("%d", &q->v) != 1) {
+        free(q);
+        clear(head);
+        return 1;
+    }
+    q->next = NULL;
+    *tail = q;
+    tail = &q->next;
+}
+erase(&head, k);
+if (!head) puts("EMPTY");
+for (Node *p = head; p; p = p->next)
+    printf("%s%d", p == head ? "" : " ", p->v);
+clear(head);
+:6 2 2 2 1 2 3 2|1 3
+:0 4|EMPTY
+:3 5 5 5 5|EMPTY
+:4 7 1 2 3 4|1 2 3 4
+:5 0 -1 0 0 0 9|-1 9
+:1 7 7|EMPTY
+
+# 用环形队列处理指令|20
+给靠港来船安排一个固定大小的等待区。数据离开队首以后，新的请求可以复用刚刚空出来的位置，无须整体搬动数组。
+- 先进先出与状态|队列按到达次序取出。保存 head 表示队首的物理下标，size 表示当前元素数。size 为 0 时为空，等于容量时为满，两个状态都可以用整数明确区分。
+- 下标回绕与入队|容量为正，未满时在 (head + size) % cap 写入，再把 size 加一。取余让末端下标重新回到数组前部。已满时拒绝写入并保留原状态。
+- 出队契约与边界|先检查非空，再把首值写到输出参数，令 head 前进一格并取余，最后减小 size。用返回值区分取出失败与合法的数据 0。设计测试覆盖空、满、回绕和重复失败。
+! 物理数组的起点不一定是队首。只看未清除的旧数字会误判队列内容，应根据 head 和 size 确定逻辑顺序。
+> 把示例的 head 改为 2 并保留 size 为 1，先画出下一次写入的位置。|新请求将写到下标 0，原来位于下标 2 的值仍会先取出。
+= 4 9 5
++
+#include <stdio.h>
+enum { CAP = 3 };
+int main(void) {
+    int a[CAP] = {0, 4, 9};
+    int head = 1, size = 2;
+    if (size < CAP) {
+        a[(head + size) % CAP] = 5;
+        ++size;
+    }
+    while (size > 0) {
+        printf("%d", a[head]);
+        head = (head + 1) % CAP;
+        if (--size) putchar(' ');
+    }
+    return 0;
+}
+~
+4-5|区分物理和逻辑顺序|物理=[0,4,9]；逻辑=[4,9]；head=1|当前只使用从下标 1 开始的两个元素。位置 0 暂时不属于队列。
+6-8|复用头部空位|写入位置=(1+2)%3 → 0；size=3|新元素 5 放在物理下标 0，逻辑上却是最后一个。此时队列已满。
+10-13|依次取出两项|输出=4 9；head=0；size=1|每轮输出当前队首，随后将下标前进一格。到达 2 之后下一格回到 0。
+10-13|最后一项出队|输出=5；size=0|队列已经变空。下一轮不再读取任何位置，数组中的旧值不影响判断。
+?
+m|容量为 4 的队列只记录 head 和 size。经过多次成功出队后，如何可靠判断是否为空？|size == 0|head == 0|数组首元素为 0|head == 3|head 可以指向任何合法位置。只有当前有效元素计数为零时，才能确定没有元素可取。
+o|int cap = 5, head = 4, size = 3;↵int tail = (head + size) % cap;↵printf("%d", tail);|2|已有元素占用下标 4、0、1，下一个空位为 2，即 7 对 5 取余。
+b|补全一个运算符，使队首下标在到达容量时回到 0。|%|加一后对正容量取余，把 cap 映射到 0，其他合法下标仍保持原值。|head = (head + 1) ___ cap;
+* 阶段项目 · 码头调度台|输入命令数 n（1 至 80），之后依次是 P x 或 G，x 在 -1000 至 1000 之间。队列容量为 3。P 入队成功输出 OK，满时输出 FULL。G 取出最早的值，空时输出 EMPTY。每条命令单独输出一行。|保持 head 和 size。push 先判满再写入，pop 先判空再读取。被拒绝的命令不改变队列。用 0 作为有效值检查返回状态。|3
+enum { CAP = 3 };
+typedef struct { int a[CAP], head, size; } Queue;
+static int push(Queue *q, int x) {
+    «if (q->size == CAP) return 0;
+    q->a[(q->head + q->size) % CAP] = x;
+    ++q->size;
+    return 1;»
+}
+static int pop(Queue *q, int *out) {
+    «if (!q->size) return 0;
+    *out = q->a[q->head];
+    q->head = (q->head + 1) % CAP;
+    --q->size;
+    return 1;»
+}
+¦
+Queue q = {0};
+int n, x;
+if (scanf("%d", &n) != 1 || n < 1 || n > 80) return 1;
+for (int i = 0; i < n; ++i) {
+    char op;
+    if (scanf(" %c", &op) != 1) return 1;
+    if (op == 'P') {
+        if (scanf("%d", &x) != 1) return 1;
+        puts(push(&q, x) ? "OK" : "FULL");
+    } else if (pop(&q, &x)) printf("%d\n", x);
+    else puts("EMPTY");
+}
+:4↵P 7↵P 8↵G↵G|OK↵OK↵7↵8
+:2↵G↵G|EMPTY↵EMPTY
+:5↵P 1↵P 2↵P 3↵P 4↵G|OK↵OK↵OK↵FULL↵1
+:8↵P 1↵P 2↵P 3↵G↵P 4↵G↵G↵G|OK↵OK↵OK↵1↵OK↵2↵3↵4
+:4↵P 0↵G↵G↵P -7|OK↵0↵EMPTY↵OK
+:6↵P -1↵G↵P 0↵G↵G↵G|OK↵-1↵OK↵0↵EMPTY↵EMPTY

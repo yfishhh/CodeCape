@@ -1,0 +1,232 @@
+# 继承与运行时多态|18
+同一笔费用，不同票种采用不同计算方式。让调用者只认识票价接口，通过基类引用请求计算，由运行时对象决定执行哪一份实现。
+- 公有继承和抽象类|公有继承表达派生对象能够当作基类对象使用。带有未被覆盖的纯虚函数的类是抽象类，不能直接创建其实例。= 0 标记纯虚接口，派生类补齐实现后才能成为具体类。
+- virtual 与 override|通过基类引用或指针调用虚函数，通常依据对象的动态类型选择最终实现。在派生类写 override 可以让编译器检查签名是否真的覆盖了基类函数，包括末尾的 const。final 可以禁止继续覆盖或继承。
+- 切片与虚析构|按值把派生对象复制成非抽象基类对象，派生部分会被切掉。需要多态时采用引用或指针。若允许通过基类指针删除派生对象，基类应提供可访问的虚析构函数。
+! 在构造或析构期间调用虚函数，动态分派只到当前正在构造或析构的类。不要期望它会调用尚未构造好的派生部分。
+> 给 Half 增加四舍五入向上的规则 (n + 1) / 2，再试一次输入 9。|整数除法原本得到 4，调整成先加一就得到 5。Full 的结果不变。
+= 9 4
++
+#include <iostream>
+struct Fare {
+    virtual int cost(int n) const = 0;
+    virtual ~Fare() = default;
+};
+struct Full : public Fare {
+    int cost(int n) const override { return n; }
+};
+struct Half : public Fare {
+    int cost(int n) const override { return n / 2; }
+};
+int bill(const Fare& f) { return f.cost(9); }
+int main() {
+    Full a;
+    Half b;
+    std::cout << bill(a) << ' ' << bill(b);
+    return 0;
+}
+~
+2-5|约定票价接口|参数=int；返回=int；基类=抽象类|只规定如何询问价格。虚析构器使通过基类销毁派生对象的设计成立。
+6-11|准备具体策略|Full=原价；Half=整数半价|两个 cost 的参数和只读限定都与基类匹配，override 能检查这一点。
+12,14,16|第一次分派|引用类型=const Fare&；对象=Full；费用=9|引用保留实际对象，调用的是 Full 的 cost，返回 9。
+10,12,15-16|第二次分派|引用类型=const Fare&；对象=Half；费用=4|同一行 bill 代码现在收到 Half，整数除法 9 / 2 结果为 4。
+?
+b|补全纯虚函数声明中等号右边的数字。|0|= 0 声明纯虚函数。含有未落实纯虚函数的类是抽象类。|struct Reader {↵    virtual int next() = ___;↵    virtual ~Reader() = default;↵};
+o|struct B {↵    virtual int id() const { return 1; }↵    virtual ~B() = default;↵};↵struct D : B { int id() const override { return 2; } };¦D d;↵const B& b = d;↵std::cout << b.id();|2|b 是基类引用。由于 id 为虚函数且对象真实类型是 D，运行时调用 D::id。
+m|已有可实例化的基类 Base 和公有派生类 Derived。函数需要保留派生对象的动态行为且不接管所有权，哪种参数最合适？|const Base&，调用 const 虚函数|Base，直接按值接收|int，保存对象大小|从派生对象复制一个 Base 成员|引用可以保留对原对象的访问并避免切片。若支持通过基类指针销毁，还应提供虚析构。
+* 票价策略|输入票种 F 或 H 和非负整数原价 n，n ≤ 10000。F 原价，H 半价并向上取整。补全两个派生类，通过 Fare 的只读引用输出费用。|基类接口有 const，派生函数必须完全匹配。非负整数的半价向上取整可用 (n + 1) / 2。|2
+struct Fare {
+    virtual int cost(int n) const = 0;
+    virtual ~Fare() = default;
+};
+struct Full : Fare {
+    «int cost(int n) const override { return n; }»
+};
+struct Half : Fare {
+    «int cost(int n) const override { return (n + 1) / 2; }»
+};
+int bill(const Fare& f, int n) { return f.cost(n); }
+¦
+char kind{};
+int n{};
+if (!(std::cin >> kind >> n)) return 1;
+Full f;
+Half h;
+std::cout << (kind == 'F' ? bill(f, n) : bill(h, n));
+:F 91|91
+:H 91|46
+:H 0|0
+:H 2|1
+:H 1|1
+:F 10000|10000
+
+# 运算符与友元|17
+给坐标类型定义平移和输出操作，让两个坐标相加仍然得到一个坐标。再看为什么输出流常常作为运算符左边的参数。
+- 运算符重载的边界|可以给自定义类型定义 operator+ 等函数，但不能改变运算符的优先级、结合性或操作数个数。常见约定是 + 返回新值，不改写两边，+= 改变左侧并返回它的引用。
+- 非成员函数与 friend|友元声明可以授权一个非成员函数访问私有字段。给输出流写 operator<< 时，左参数为 std::ostream&，右参数通常为 const T&，最后返回原流的引用以支持链式输出。
+- 显式构造和转换|给单参数构造函数加 explicit，可阻止函数调用中未预期的隐式转换，直接初始化仍可使用。explicit operator bool() 用于表达对象的有效性，可在 if 条件中按语境转换为布尔值。
+! 返回局部临时对象的引用会产生悬空引用。对于创建新结果的 operator+，直接按值返回，让编译器处理返回值优化。
+> 把第二个坐标改为 {-2, -3}，同时打印原来的 a 和相加结果。|a 保持 2,3，新结果是 0,0。重载函数只读取原对象。
+= 6,2
++
+#include <iostream>
+class Point {
+    int x_, y_;
+public:
+    Point(int x, int y) : x_(x), y_(y) {}
+    friend Point operator+(const Point& a, const Point& b) {
+        return Point{a.x_ + b.x_, a.y_ + b.y_};
+    }
+    friend std::ostream& operator<<(std::ostream& out, const Point& p) {
+        return out << p.x_ << ',' << p.y_;
+    }
+};
+int main() {
+    Point a{2, 3}, b{4, -1};
+    std::cout << a + b << '\n';
+    return 0;
+}
+~
+3-5,14|分别构造坐标|a=(2,3)；b=(4,-1)|两个对象各自保存一对私有整数。外部只能通过类型提供的操作访问它们。
+6-7,15|先计算加法|横坐标=2 + 4；纵坐标=3 - 1|加法优先级高于流插入。友元函数访问两边的字段，按值返回一个新的 Point。
+9-10,15|把结果写入流|p=(6,2)；流=std::cout|输出坐标和逗号，返回输出流的引用，调用者随后还能继续发送换行。
+?
+o|struct Qty {↵    int v;↵    Qty operator+(Qty b) const { return Qty{v + b.v}; }↵};¦Qty a{4}, b{6};↵std::cout << (a + b).v << ' ' << a.v;|10 4|加法创建包含 10 的新对象。a 的成员函数标为 const，原来的 4 保持不变。
+b|类声明内补全授权关键字，让这个非成员输出函数可以读取私有数据。|friend|friend 让所声明的非成员函数拥有访问权。它的第一个参数是流，因此能写成 std::cout << p。|class Point {↵    int x{};↵    ___ std::ostream& operator<<(std::ostream&, const Point&);↵};
+m|类 Meter 提供 explicit Meter(int)。哪种写法直接构造对象，可以正常使用这个构造函数？|Meter m{3};|Meter m = 3;|Meter m = {3};|把 3 隐式传给形参 Meter|explicit 允许直接初始化，限制复制初始化和需要隐式转换的函数调用。复制列表初始化选到显式构造也会报错。
+* 合并航行位移|输入四个整数 x1、y1、x2、y2，绝对值均不超过 1000。补全 + 和 <<，输出两个位移之和，格式为 (x,y)，没有空格。|构造一个新对象逐项相加。友元输出函数写到传入的 out，并返回该流的引用。|2
+class Step {
+    int x_, y_;
+public:
+    Step(int x, int y) : x_(x), y_(y) {}
+    friend Step operator+(const Step& a, const Step& b) {
+        «return Step{a.x_ + b.x_, a.y_ + b.y_};»
+    }
+    friend std::ostream& operator<<(std::ostream& out, const Step& s) {
+        «return out << '(' << s.x_ << ',' << s.y_ << ')';»
+    }
+};
+¦
+int a{}, b{}, c{}, d{};
+if (!(std::cin >> a >> b >> c >> d)) return 1;
+std::cout << Step{a, b} + Step{c, d};
+:1 2 3 4|(4,6)
+:-4 1 4 -1|(0,0)
+:0 -1 -3 0|(-3,-1)
+:1000 1000 1000 1000|(2000,2000)
+:0 0 0 0|(0,0)
+
+# 模板与 C++20 约束|19
+同样的“取较大值”逻辑，可以用于整数和许多可比较的类型。用模板在编译时生成适合具体类型的实现，再用概念约束允许传入的类型。
+- 函数模板与推导|template<class T> 引入类型参数，typename 在这种写法下也可以。调用时编译器通常从实参推导 T。若两个参数都写 T，直接传 int 和 double 可能得到冲突的推导结果，可以显式指定公共类型。
+- 类模板与实例化|类模板为一族具体类型提供定义。例如 Box<int> 和 Box<double> 是不同类型，各自使用对应的成员类型。编译器在需要时实例化相应定义，因此模板实现通常和声明一起放在头文件。
+- concept 与 requires|C++20 用概念表达类型必须满足的要求。<concepts> 中的 std::integral<T> 检查整数类型，也包含 bool。可以把 requires 条件放在模板声明后，让不满足约束的候选提前退出选择。
+! 模板可以在多种类型上复用，但不会自动保证所有运算都安全。即使 T 满足整数约束，除零、越界和溢出仍要单独处理。
+> 把 bigger(3, 7) 改成 bigger(3, 7.5)，查看推导诊断，再改成 bigger<long>(3, 7)。|第一次两个实参推导成不同类型，无法确定同一个 T。显式指定 long 后两个整数都可以转换为 long。
+= 7 9
++
+#include <iostream>
+#include <concepts>
+template<class T>
+struct Box { T value; };
+template<class T> requires std::integral<T>
+T bigger(T a, T b) {
+    return a < b ? b : a;
+}
+int main() {
+    Box<int> first{bigger(3, 7)};
+    Box<long> second{bigger(9L, 4L)};
+    std::cout << first.value << ' ' << second.value;
+    return 0;
+}
+~
+3-4|定义容器的形状|类型参数=T；成员=value|Box 现在是一份模板。真正决定 value 类型的是后面的模板实参。
+5-7,10|用 int 调用|T=int；约束=满足；结果=7|两个整数字面量都推导为 int，std::integral 成立，较大值放入 Box<int>。
+5-7,11|用 long 调用|T=long；约束=满足；结果=9|后缀 L 让两个参数的类型都是 long。生成相应实例，放进另一个具体类型的对象。
+12|读取不同实例|first.value=7；second.value=9|两个 Box 成员的类型不同，输出流都能正确显示数值。
+?
+m|对于 template<class T> T choose(T, T)，不显式指定 T 时，哪次调用会因为类型推导冲突而失败？|choose(1, 2.0)|choose(1, 2)|choose(1.0, 2.0)|choose(1L, 2L)|第一个实参试图把 T 推导为 int，第二个却推导为 double。这种模板推导不会自动替你选一个公共类型。
+o|template<class T>↵struct Item { T value; };¦Item<int> a{2};↵Item<double> b{0.5};↵std::cout << a.value + b.value;|2.5|两个实例分别保存 int 和 double。相加时 int 转为 double，得到 2.5。
+b|补全 C++20 的约束关键字，让函数只接受符合 integral 的类型。|requires|模板声明后的 requires 子句参与筛选候选。std::integral 对整数类型成立。|template<class T> ___ std::integral<T>↵T next(T x) { return x + 1; }
+* 整数限幅模板|输入一个 long long 整数 x 和界限 lo、hi，三者均在 -10¹² 至 10¹² 内且 lo ≤ hi。补全受 std::integral 约束的函数模板，将 x 截到闭区间内，并借 Box 输出结果。|低于下界时返回 lo，高于上界时返回 hi。用同一类型 T 保持返回精度，避免将大数缩窄到 int。|2
+template<class T>
+struct Box { T value; };
+template<class T> requires std::integral<T>
+T limit(T x, T lo, T hi) {
+    «if (x < lo) return lo;
+    if (x > hi) return hi;
+    return x;»
+}
+¦
+long long x{}, lo{}, hi{};
+if (!(std::cin >> x >> lo >> hi)) return 1;
+Box<long long> result{limit(x, lo, hi)};
+std::cout << result.value;
+:-8 -3 7|-3
+:50 10 20|20
+:17 17 17|17
+:999999999999 0 1000000000000|999999999999
+:-20000000000 -9999999999 -1|-9999999999
+
+# 异常与可选值|18
+没有查到记录、输入格式错误、系统无法继续，这几类失败未必适合同一种接口。用 optional 表达预期中的缺失，再用异常报告无法在当前函数内解决的错误。
+- optional 与空状态|std::optional<T> 保存一个 T 或空状态。std::nullopt 显式表示没有值。先用 if (opt) 检查，再用 *opt 取出。value_or(x) 可以提供替代值，包含 0 的 optional 依然有值。
+- throw 与栈展开|throw 携带异常对象。运行时寻找匹配的 catch。到达处理器前会销毁途中已经构造完成的自动对象。资源应由 RAII 管理。让异常逃出 noexcept 函数会调用 std::terminate。
+- 按引用捕获与顺序|通常按 const 引用捕获异常，既避免复制又保留动态类型。catch 按出现的顺序匹配，具体异常应放在基类之前。std::exception 的 what() 提供描述，单独的 throw 可以在处理器内继续抛出。
+! 空 optional 上直接 *opt 不满足访问前提。需要抛异常的检查可用 value()，需要默认值可用 value_or。先明确空值对调用者意味着什么。
+> 将输入分别改为 0、-2 和 6，比较三条控制路径。|0 没有可用除数，返回空。负数被业务规则拒绝并抛异常。正数返回商。
+< 0
+= NONE
++
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+std::optional<int> share(int n) {
+    if (n < 0) throw std::invalid_argument("negative");
+    if (n == 0) return std::nullopt;
+    return 12 / n;
+}
+int main() {
+    int n{};
+    if (!(std::cin >> n)) return 1;
+    try {
+        auto result = share(n);
+        if (result) std::cout << *result;
+        else std::cout << "NONE";
+    } catch (const std::invalid_argument& e) {
+        std::cout << e.what();
+    }
+    return 0;
+}
+~
+10-13|进入可能失败的操作|n=0；检查范围=try|读到零后，在 try 范围内调用 share。如果它抛出匹配异常，执行将转向下面的处理器。
+5-6|返回空状态|负数=否；为零=是|先排除负数，再以 nullopt 表示没有可计算的份额。不会执行除法。
+14-15|只在有值时解引用|result=空；输出=NONE|没有异常抛出。条件测试为空，执行 else，跳过 catch。
+?
+o|std::optional<int> a = 0, b = std::nullopt;↵std::cout << a.value_or(7) << ' ' << b.value_or(7);|0 7|a 持有数值 0，仍然有值。b 没有值，所以使用替代值 7。
+b|补全抛出异常的关键字。|throw|throw 开始异常处理流程，后面的语句不再按原路径执行。运行时会寻找匹配的处理器。|if (n < 0) ___ std::invalid_argument("negative");
+m|要分别处理 std::invalid_argument 和其他 std::exception 派生异常，应如何安排 catch？|先捕获 const std::invalid_argument&，再捕获 const std::exception&|先捕获 const std::exception& 再捕获派生类|先无条件 catch (...) 再匹配其他处理器|用 int 按值捕获所有标准异常|匹配按书写顺序进行。基类处理器放在前面会抢先接住派生对象，按引用捕获还能避免切片。
+* 阶段项目 · 月台查询|输入一个整数编号 n，取值在 -100 到 100。编号 0、1、2 对应月台 0、12、25。其他非负编号返回空，输出 NONE。负数要抛出 std::invalid_argument，由调用者捕获并输出 INVALID。|在查询函数中分清有效的零、查无结果和负数错误。调用端先检查 optional 是否有值，再决定能否解引用。|2
+std::optional<int> platform(int id) {
+    «if (id < 0) throw std::invalid_argument("id");
+    if (id == 0) return 0;
+    if (id == 1) return 12;
+    if (id == 2) return 25;
+    return std::nullopt;»
+}
+¦
+int id{};
+if (!(std::cin >> id)) return 1;
+«try {
+    auto x = platform(id);
+    if (x) std::cout << *x;
+    else std::cout << "NONE";
+} catch (const std::invalid_argument&) {
+    std::cout << "INVALID";
+}»
+:2|25
+:4|NONE
+:0|0
+:1|12
+:-1|INVALID
+:100|NONE

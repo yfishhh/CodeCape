@@ -1,0 +1,9 @@
+# CodeCape 视觉资产
+
+coast.png 是为本项目使用 OpenAI ImageGen 生成的原创像素风海岸插画。mark.svg 为本项目手绘的灯塔与海浪矢量标志。桌面图标由 mark.svg 多尺寸渲染。
+
+## 插画原始提示词
+
+Use case: stylized-concept. Asset type: ultra-wide 3:1 horizontal full-bleed pixel art panorama, 2304x768 landscape hero illustration for a nautical programming course. Pure original artwork with absolutely no typography or interface.
+A beautiful windswept Atlantic headland under a bright cloud-filled morning sky. Focus on the right at x=76%, a charming white tapered lighthouse with one bold vermilion red horizontal stripe, dark glass lantern with red roof, and an adjoining tiny white cottage with an orange tile roof, perched on layered rocky cliffs carpeted in sunlit grass and tiny yellow flowers. Winding warm stone footpath, wooden fence posts, one small red windsock. A sea of turquoise / deep teal ocean with gentle luminous white pixel waves meeting the rocks, distant jade blue islands at the horizon, a tiny white sailboat in the middle distance near the center, 3 small white seabirds overhead. A few dark pine silhouettes frame the far right edge. Bright ivory and pale peach sunlit cumulus at upper right; aqua sky. Place lighthouse tip BELOW the top 12% so it can survive a wide crop.
+Composition for adding text later: the left 40% is open and darker, calm deep blue-teal ocean with a shaded coastal foreground, simple low detail and no objects competing for attention. Keep all iconic architecture in the right third. Naturally integrated landscape. Bold clean authentic pixel grid in a sophisticated original hand-crafted 16-bit pixel-art game illustration, crisp square edges, carefully designed clusters, readable big shapes, vivid noon colors, cinematic sense of depth, joyful and inviting. No people, no writing, no signs, no mockups, no watermarks, no floating symbols, no logos, no lettering.
